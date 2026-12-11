@@ -1,0 +1,13 @@
+{
+  "name": "installment-crm",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "vendor:supabase": "node scripts/vendor-supabase.cjs",
+    "test:supabase": "node --test tests/supabase.test.cjs",
+    "supabase:validate": "node scripts/validate-supabase-schema.cjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.120.0"
+  }
+}

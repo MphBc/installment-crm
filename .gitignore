@@ -1,0 +1,24 @@
+/data/
+/node_modules/
+/.env
+/.env.*
+!/.env.example
+/tests/.interest-*/
+/tests/.interest-*
+/tests/.financial-*
+/tests/.contract-*
+
+# Local database copies, logs, operating system and editor temporary files
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.db
+*.db-*
+*.log
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.tmp
+*.swp
+*~
+/.local-archive/

@@ -1,0 +1,17 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),O=require('../overdue-override-core.js'),D=require('../transaction-display-core.js'),Gap=require('../payment-gap-core.js');
+const contract={id:'C1',sale_price:1000,start_date:'2026-01-01',frequency:'daily',due_day:null,minimum_payment:100,interest_accounting_mode:'recorded'};
+const payment=(id,date,interest=0)=>({id,contract_id:'C1',transaction_type:'payment',amount:100,interest_amount:interest,transaction_date:date,transaction_time:'10:00',entry_mode:'total_received'});
+test('overdue projection separates raw values, manual edit, waived and voided rows without changing ledger balances',()=>{
+ const ledger=[payment('T1','2026-01-06')],raw=O.references(contract,ledger).get('T1');ledger[0].payment_gap={missedDays:raw.original_days,missedInstallments:raw.original_periods,firstMissedDueDate:raw.period_start};const before=JSON.stringify(ledger),o={...raw,id:'O1',action_type:'edit',status:'active',adjusted_days:2,adjusted_periods:2};
+ const normal=D.build(contract,ledger),edited=D.build(contract,ledger,{overrides:[o]});assert.equal(edited[0].overdue.raw.original_days,4);assert.equal(edited[0].overdue.days,2);assert.equal(edited.at(-1).balanceAfter,normal.at(-1).balanceAfter);
+ for(const action_type of ['waive','void']){const override={...o,action_type,adjusted_days:0,adjusted_periods:0},rows=D.build(contract,ledger,{overrides:[override]}),stats=O.behavior(contract,ledger,[override],'2026-01-06');assert.equal(rows.length,1);assert.equal(stats.totalMissedDays,0);assert.equal(stats.rawTotalMissedDays,4);assert.equal(stats.waivedDays,action_type==='waive'?4:0);assert.equal(stats.longestMissedDays,0);}
+ assert.equal(JSON.stringify(ledger),before);assert.equal(O.resolve(raw,{...o,status:'restored'}).days,4);
+});
+test('backdated or orphaned references never silently reuse old manual values',()=>{
+ const ledger=[payment('T1','2026-01-06')],raw=O.references(contract,ledger).get('T1'),override={...raw,status:'active',action_type:'edit',adjusted_days:1,adjusted_periods:1};ledger[0].transaction_date='2026-01-05';const fresh=O.references(contract,ledger).get('T1'),result=O.resolve(fresh,override);assert.equal(result.status,'needs_review');assert.equal(result.days,3);assert.equal(O.behavior(contract,ledger,[override],'2026-01-06').needsReview,1);assert.equal(O.behavior(contract,[],[override],'2026-01-06').needsReview,1);
+ ledger[0].transaction_date='2026-01-02';ledger[0].payment_gap={missedDays:999,missedInstallments:999,firstMissedDueDate:'2025-01-01'};assert.equal(O.references(contract,ledger).size,0);
+});
+test('interest-only gap adjustments affect one prefix and never cancel later actual overdue days or create receipts',()=>{
+ const ledger=[payment('T1','2026-01-04',100)],raw=O.references(contract,ledger).get('T1'),override={...raw,status:'active',action_type:'waive',adjusted_days:0,adjusted_periods:0};assert.equal(raw.original_days,2);const asOf='2026-01-06',before=Gap.calculate(contract,asOf,ledger),projected=O.behavior(contract,ledger,[override],asOf);assert.equal(before.currentMissedDays,4);assert.equal(projected.currentMissedDays,4);assert.equal(projected.totalMissedDays,2);assert.equal(projected.waivedDays,2);assert.deepEqual(Gap.calculate(contract,asOf,ledger),before);
+ ledger.push(payment('T2','2026-01-07'));const closed=O.behavior(contract,ledger,[override],'2026-01-07');assert.equal(closed.rawTotalMissedDays,5);assert.equal(closed.totalMissedDays,3);assert.equal(ledger.length,2);
+});

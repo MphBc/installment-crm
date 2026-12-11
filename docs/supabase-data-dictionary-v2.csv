@@ -1,0 +1,100 @@
+﻿table_name,table_description_th,column_name,data_type,key_type,references,allowed_values,notes,source_erd_field
+customers,ลูกค้า,id,uuid,PK,,,,PK id : uuid
+customers,ลูกค้า,customer_code,text,UQ,,,,UQ customer_code : text
+customers,ลูกค้า,first_name,text,,,,,"first_name, last_name : text"
+customers,ลูกค้า,last_name,text,,,,,"first_name, last_name : text"
+customers,ลูกค้า,phone,text,,,,,phone : text
+customers,ลูกค้า,birth_date,date,,,,,birth_date : date
+customers,ลูกค้า,nationality,text,,,,,nationality : text
+customers,ลูกค้า,address,text,,,,,address : text
+customers,ลูกค้า,created_at,timestamptz,,,,,created_at : timestamptz
+products,สินค้า,id,uuid,PK,,,,PK id : uuid
+products,สินค้า,sku,text,UQ,,,,UQ sku : text
+products,สินค้า,name,text,,,,,"name, capacity : text"
+products,สินค้า,capacity,text,,,,,"name, capacity : text"
+products,สินค้า,cost_price,"numeric(14,2)",,,,,"cost_price : numeric(14,2)"
+products,สินค้า,sale_price,"numeric(14,2)",,,,,"sale_price : numeric(14,2)"
+products,สินค้า,is_active,boolean,,,,,is_active : boolean
+products,สินค้า,created_at,timestamptz,,,,,created_at : timestamptz
+contracts,สัญญาผ่อน,id,uuid,PK,,,,PK id : uuid
+contracts,สัญญาผ่อน,customer_id,uuid,FK,customers.id,,ชนิด uuid อ้างอิงจากคีย์ปลายทาง,FK customer_id → customers
+contracts,สัญญาผ่อน,product_id,uuid,FK,products.id,,ชนิด uuid อ้างอิงจากคีย์ปลายทาง,FK product_id → products
+contracts,สัญญาผ่อน,contract_no,text,UQ,,,,UQ contract_no : text
+contracts,สัญญาผ่อน,sale_price,"numeric(14,2)",,,,,"sale_price, cost_snapshot : numeric(14,2)"
+contracts,สัญญาผ่อน,cost_snapshot,"numeric(14,2)",,,,,"sale_price, cost_snapshot : numeric(14,2)"
+contracts,สัญญาผ่อน,contract_type,text,,,,,contract_type : text
+contracts,สัญญาผ่อน,frequency,text,,,daily / weekly / monthly,ชุดค่าที่ระบุใน ERD; ชนิดข้อมูลยังไม่ระบุ; Data Type ตรวจเทียบจาก SQL Schema เดิม,frequency : daily / weekly / monthly
+contracts,สัญญาผ่อน,minimum_payment,"numeric(14,2)",,,,,"minimum_payment : numeric(14,2)"
+contracts,สัญญาผ่อน,start_date,date,,,,,"start_date, first_due_date : date"
+contracts,สัญญาผ่อน,first_due_date,date,,,,,"start_date, first_due_date : date"
+contracts,สัญญาผ่อน,due_weekday,smallint,,,,,due_weekday / due_monthday : smallint
+contracts,สัญญาผ่อน,due_monthday,smallint,,,,,due_weekday / due_monthday : smallint
+contracts,สัญญาผ่อน,month_end,boolean,,,,,month_end : boolean
+contracts,สัญญาผ่อน,delivery_target_pct,"numeric(5,2)",,,,,"delivery_target_pct : numeric(5,2)"
+contracts,สัญญาผ่อน,status,text,,,,,"status, closed_at : text / timestamptz"
+contracts,สัญญาผ่อน,closed_at,timestamptz,,,,,"status, closed_at : text / timestamptz"
+contracts,สัญญาผ่อน,created_at,timestamptz,,,,,created_at : timestamptz
+payment_gap_overrides,แก้ไข / ยกเว้นขาดส่ง,id,uuid,PK,,,,PK id : uuid
+payment_gap_overrides,แก้ไข / ยกเว้นขาดส่ง,contract_id,uuid,FK,contracts.id,,ชนิด uuid อ้างอิงจากคีย์ปลายทาง,FK contract_id → contracts
+payment_gap_overrides,แก้ไข / ยกเว้นขาดส่ง,created_by,uuid,FK,profiles.id,,ชนิด uuid อ้างอิงจากคีย์ปลายทาง,FK created_by → profiles
+payment_gap_overrides,แก้ไข / ยกเว้นขาดส่ง,gap_start,date,,,,,"gap_start, gap_end : date"
+payment_gap_overrides,แก้ไข / ยกเว้นขาดส่ง,gap_end,date,,,,,"gap_start, gap_end : date"
+payment_gap_overrides,แก้ไข / ยกเว้นขาดส่ง,original_count,integer,,,,,"original_count, adjusted_count : integer"
+payment_gap_overrides,แก้ไข / ยกเว้นขาดส่ง,adjusted_count,integer,,,,,"original_count, adjusted_count : integer"
+payment_gap_overrides,แก้ไข / ยกเว้นขาดส่ง,action,text,,,correction / waiver / void,ชุดค่าที่ระบุใน ERD; ชนิดข้อมูลยังไม่ระบุ; Data Type ตรวจเทียบจาก SQL Schema เดิม,action : correction / waiver / void
+payment_gap_overrides,แก้ไข / ยกเว้นขาดส่ง,reason,text,,,,,reason : text
+payment_gap_overrides,แก้ไข / ยกเว้นขาดส่ง,status,text,,,active / revoked / review,ชุดค่าที่ระบุใน ERD; ชนิดข้อมูลยังไม่ระบุ; Data Type ตรวจเทียบจาก SQL Schema เดิม,status : active / revoked / review
+payment_gap_overrides,แก้ไข / ยกเว้นขาดส่ง,created_at,timestamptz,,,,,"created_at, updated_at : timestamptz"
+payment_gap_overrides,แก้ไข / ยกเว้นขาดส่ง,updated_at,timestamptz,,,,,"created_at, updated_at : timestamptz"
+payment_methods,ช่องทางชำระเงิน,id,uuid,PK,,,,PK id : uuid
+payment_methods,ช่องทางชำระเงิน,name,text,,,,,name : text
+payment_methods,ช่องทางชำระเงิน,is_active,boolean,,,,,is_active : boolean
+payment_methods,ช่องทางชำระเงิน,sort_order,integer,,,,,sort_order : integer
+transactions,รายการทางการเงิน,id,uuid,PK,,,,PK id : uuid
+transactions,รายการทางการเงิน,contract_id,uuid,FK,contracts.id,,ชนิด uuid อ้างอิงจากคีย์ปลายทาง,FK contract_id → contracts
+transactions,รายการทางการเงิน,method_id,uuid,FK,payment_methods.id,,ชนิด uuid อ้างอิงจากคีย์ปลายทาง; nullable,FK method_id → payment_methods (nullable)
+transactions,รายการทางการเงิน,created_by,uuid,FK,profiles.id,,ชนิด uuid อ้างอิงจากคีย์ปลายทาง,FK created_by → profiles
+transactions,รายการทางการเงิน,related_transaction_id,uuid,FK,transactions.id,,ชนิด uuid อ้างอิงจากคีย์ปลายทาง,FK related_transaction_id → transactions
+transactions,รายการทางการเงิน,type,text,,,payment / interest / discount / waiver,ชุดค่าที่ระบุใน ERD; ชนิดข้อมูลยังไม่ระบุ; Data Type ตรวจเทียบจาก SQL Schema เดิม,type : payment / interest / discount / waiver
+transactions,รายการทางการเงิน,amount,"numeric(14,2)",,,,,"amount : numeric(14,2)"
+transactions,รายการทางการเงิน,principal_delta,numeric,,,,,"principal_delta, interest_delta : numeric"
+transactions,รายการทางการเงิน,interest_delta,numeric,,,,,"principal_delta, interest_delta : numeric"
+transactions,รายการทางการเงิน,effective_at,timestamptz,,,,,"effective_at, created_at : timestamptz"
+transactions,รายการทางการเงิน,created_at,timestamptz,,,,,"effective_at, created_at : timestamptz"
+transactions,รายการทางการเงิน,note,text,,,,,note : text
+transactions,รายการทางการเงิน,status,text,,,posted / void,ชุดค่าที่ระบุใน ERD; ชนิดข้อมูลยังไม่ระบุ; Data Type ตรวจเทียบจาก SQL Schema เดิม,status : posted / void
+transactions,รายการทางการเงิน,idempotency_key,uuid,UQ,,,,idempotency_key : uuid (unique)
+transactions,รายการทางการเงิน,interest_basis,"numeric(14,2)",,,,optional snapshot; ชนิดข้อมูลยังไม่ระบุใน ERD; Data Type ตรวจเทียบจาก SQL Schema เดิม,"interest_basis, rate, days : optional snapshot"
+transactions,รายการทางการเงิน,rate,numeric,,,,optional snapshot; ชนิดข้อมูลยังไม่ระบุใน ERD; Data Type ตรวจเทียบจาก SQL Schema เดิม,"interest_basis, rate, days : optional snapshot"
+transactions,รายการทางการเงิน,days,integer,,,,optional snapshot; ชนิดข้อมูลยังไม่ระบุใน ERD; Data Type ตรวจเทียบจาก SQL Schema เดิม,"interest_basis, rate, days : optional snapshot"
+contract_templates,แม่แบบเอกสาร,id,uuid,PK,,,,PK id : uuid
+contract_templates,แม่แบบเอกสาร,name,text,,,,,name : text
+contract_templates,แม่แบบเอกสาร,version,integer,,,,,version : integer
+contract_templates,แม่แบบเอกสาร,storage_path,text,,,,,storage_path : text
+contract_templates,แม่แบบเอกสาร,is_active,boolean,,,,,is_active : boolean
+contract_templates,แม่แบบเอกสาร,created_at,timestamptz,,,,,created_at : timestamptz
+contract_documents,เอกสารสัญญา,id,uuid,PK,,,,PK id : uuid
+contract_documents,เอกสารสัญญา,contract_id,uuid,FK,contracts.id,,ชนิด uuid อ้างอิงจากคีย์ปลายทาง,FK contract_id → contracts
+contract_documents,เอกสารสัญญา,template_id,uuid,FK,contract_templates.id,,ชนิด uuid อ้างอิงจากคีย์ปลายทาง,FK template_id → contract_templates
+contract_documents,เอกสารสัญญา,storage_path,text,,,,,"storage_path, file_type : text"
+contract_documents,เอกสารสัญญา,file_type,text,,,,,"storage_path, file_type : text"
+contract_documents,เอกสารสัญญา,version,integer,,,,,version : integer
+contract_documents,เอกสารสัญญา,generated_at,timestamptz,,,,,generated_at : timestamptz
+contract_documents,เอกสารสัญญา,snapshot,jsonb,,,,,snapshot : jsonb
+profiles,ผู้ใช้งาน,id,uuid,PK/FK,auth.users.id,,ชนิด uuid อ้างอิงจากคีย์ปลายทาง,PK/FK id → auth.users.id
+profiles,ผู้ใช้งาน,display_name,text,,,,,display_name : text
+profiles,ผู้ใช้งาน,role,text,,,admin / staff,ชุดค่าที่ระบุใน ERD; ชนิดข้อมูลยังไม่ระบุ; Data Type ตรวจเทียบจาก SQL Schema เดิม,role : admin / staff
+profiles,ผู้ใช้งาน,is_active,boolean,,,,,is_active : boolean
+profiles,ผู้ใช้งาน,created_at,timestamptz,,,,,created_at : timestamptz
+audit_logs,ประวัติแก้ไข,id,uuid,PK,,,,PK id : uuid
+audit_logs,ประวัติแก้ไข,actor_id,uuid,FK,profiles.id,,ชนิด uuid อ้างอิงจากคีย์ปลายทาง,FK actor_id → profiles
+audit_logs,ประวัติแก้ไข,entity_type,text,,,,,entity_type : text
+audit_logs,ประวัติแก้ไข,entity_id,uuid,,,,,entity_id : uuid
+audit_logs,ประวัติแก้ไข,action,text,,,,,action : text
+audit_logs,ประวัติแก้ไข,before_data,jsonb,,,,,"before_data, after_data : jsonb"
+audit_logs,ประวัติแก้ไข,after_data,jsonb,,,,,"before_data, after_data : jsonb"
+audit_logs,ประวัติแก้ไข,created_at,timestamptz,,,,,created_at : timestamptz
+app_settings,ตั้งค่าระบบ,key,text,PK,,,,PK key : text
+app_settings,ตั้งค่าระบบ,value,jsonb,,,,,value : jsonb
+app_settings,ตั้งค่าระบบ,updated_by,uuid,FK,profiles.id,,ชนิด uuid อ้างอิงจากคีย์ปลายทาง,FK updated_by → profiles
+app_settings,ตั้งค่าระบบ,updated_at,timestamptz,,,,,updated_at : timestamptz

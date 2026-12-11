@@ -1,0 +1,36 @@
+{
+  "format": "installment-crm-demo-suite-v1",
+  "id": "crm-demo-2026-v1",
+  "display_version": 2,
+  "customer_names": ["ณัฐวุฒิ ใจดี", "สุภาวดี แสงทอง", "ธนกร ศรีสุข", "พิมพ์ชนก วงศ์ดี", "กิตติพงษ์ มีสุข", "อรทัย วัฒนกุล", "พีรพล รุ่งเรือง", "ศิริพร บุญมา", "วรพล จันทร์งาม", "กมลชนก สุขสันต์", "ภาคภูมิ แก้วประเสริฐ", "ปรียาภรณ์ ทองดี", "สิรวิชญ์ พูลสวัสดิ์", "ธัญญารัตน์ มั่นคง", "อนุชา พงษ์ไพศาล", "นภัสสร สายชล", "ชยพล พิพัฒน์กุล", "จิราพร อุดมทรัพย์", "อัครเดช รัตนชัย", "มณีรัตน์ ธาราทิพย์"],
+  "description": "ข้อมูลทดสอบเท่านั้น ไม่ใช่การรับเงินจริง วันที่อ้างอิงวันนำเข้า Asia/Bangkok",
+  "products": [
+    {"id":"P1001","name":"iPhone 16 Pro","capacity":"256GB","price":49900,"cost":39000},
+    {"id":"P1002","name":"iPad Gen 11","capacity":"128GB / WiFi","price":18900,"cost":14000},
+    {"id":"P1003","name":"iPhone 14","capacity":"128GB","price":24900,"cost":18000},
+    {"id":"P1004","name":"Samsung Galaxy A56","capacity":"256GB","price":15900,"cost":11000},
+    {"id":"P1005","name":"OPPO Reno13","capacity":"256GB","price":16900,"cost":12000}
+  ],
+  "cases": [
+    {"id":"01","name":"ชำระตรงรอบ · ถึงเป้าหมาย 30%","product_id":"P1004","start_offset":-30,"target":30,"events":[{"kind":"daily","from":-29,"to":0,"amount":200}]},
+    {"id":"02","name":"ถึงกำหนดวันนี้ · ยังไม่ชำระ","product_id":"P1003","start_offset":-20,"events":[{"kind":"daily","from":-19,"to":-1,"amount":200}]},
+    {"id":"03","name":"ขาดส่งทั้งหมด · ไม่มีประวัติชำระ","product_id":"P1003","start_offset":-30,"events":[]},
+    {"id":"04","name":"ขาดส่งหลายช่วง","product_id":"P1003","start_offset":-40,"events":[{"kind":"payments","offsets":[-35,-34,-33,-27,-26,-25,-4],"amount":200}]},
+    {"id":"05","name":"ส่งยอดน้อยกว่าขั้นต่ำ","product_id":"P1004","start_offset":-12,"events":[{"kind":"daily","from":-11,"to":0,"amounts":[50,20,80,100]}]},
+    {"id":"06","name":"Smart Quick Amount","product_id":"P1003","start_offset":-20,"events":[{"kind":"daily","from":-19,"to":-1,"amounts":[200,500,200,300,200,500]}]},
+    {"id":"07","name":"ส่วนลดและโปรโมชั่น","product_id":"P1003","start_offset":-20,"events":[{"kind":"payments","offsets":[-19,-10,-6],"amount":500},{"kind":"discount","offset":-3,"amount":350,"promotion":true,"note":"โปรโมชั่นส่วนลดทดสอบ"}]},
+    {"id":"08","name":"ปิดยอดด้วยเงินจริง","product_id":"P1002","start_offset":-20,"target":30,"events":[{"kind":"payment","offset":-5,"amount":1000},{"kind":"payment","offset":-2,"amount":17900}]},
+    {"id":"09","name":"ปิดยอดด้วยส่วนลด","product_id":"P1003","start_offset":-20,"target":30,"events":[{"kind":"payment","offset":-1,"amount":20000},{"kind":"discount","offset":-1,"time":"15:00","amount":4900,"note":"ส่วนลดปิดยอดทดสอบ"}]},
+    {"id":"10","name":"ยืนยันดอกเบี้ย · ตัดดอกเบี้ยก่อน","product_id":"P1003","start_offset":-20,"events":[{"kind":"payments","offsets":[-19,-12,-5],"amount":400}],"operations":[{"kind":"interest_receipt","cash":600,"fee":300,"days":2}]},
+    {"id":"11","name":"รับดอกเบี้ยบางส่วน · ค้างดอกเบี้ย","product_id":"P1004","start_offset":-20,"events":[{"kind":"payments","offsets":[-19,-12,-5],"amount":200}],"operations":[{"kind":"interest_receipt","cash":100,"fee":500,"days":3}]},
+    {"id":"12","name":"ขาดส่ง · ไม่เรียกเก็บดอกเบี้ย","product_id":"P1005","start_offset":-20,"events":[{"kind":"payments","offsets":[-19,-10,-4],"amount":200}],"operations":[{"kind":"interest_receipt","cash":200,"fee":0,"days":2}]},
+    {"id":"13","name":"ยกเว้นดอกเบี้ยบางส่วน","product_id":"P1003","start_offset":-20,"events":[{"kind":"payments","offsets":[-19,-12,-5],"amount":200}],"operations":[{"kind":"interest_receipt","cash":100,"fee":300,"days":2},{"kind":"interest_waiver","amount":100,"time":"12:00"}]},
+    {"id":"14","name":"รายสัปดาห์ · ส่งตรงรอบ","product_id":"P1003","start_offset":-140,"frequency":"weekly","events":[{"kind":"scheduled","through":0,"amount":500}]},
+    {"id":"15","name":"รายสัปดาห์ · ขาดส่ง","product_id":"P1003","start_offset":-140,"frequency":"weekly","events":[{"kind":"scheduled","through":-21,"amount":500}]},
+    {"id":"16","name":"รายเดือน · วันสิ้นเดือน","product_id":"P1002","start_months_ago":8,"frequency":"monthly","due_day":31,"events":[{"kind":"scheduled","through":-1,"skip_last":1,"amount":1000}]},
+    {"id":"17","name":"ประวัติ 5 ปี · มากกว่า 100 รายการ","product_id":"P1001","start_months_ago":60,"events":[{"kind":"interval","every":3,"through":-1,"amount":20}]},
+    {"id":"18","name":"แก้วันขาดส่ง · รอยืนยันรอบในกราฟ","product_id":"P1003","start_offset":-20,"events":[{"kind":"payments","offsets":[-14,-1],"amount":200}],"operations":[{"kind":"overdue_override","action":"edit","source_index":0,"days":3,"periods":3,"reason":"แก้จำนวนขาดส่งในชุดทดสอบ ยังไม่ระบุรอบที่แก้"}]},
+    {"id":"19","name":"ร้านยกเว้นการส่งยอด","product_id":"P1003","start_offset":-20,"events":[{"kind":"payments","offsets":[-14,-1],"amount":200}],"operations":[{"kind":"overdue_override","action":"waive","source_index":0,"reason":"ร้านยกเว้นช่วงขาดส่งในชุดทดสอบ"}]},
+    {"id":"20","name":"ลบแถวขาดส่ง · หลายสัญญา","product_id":"P1003","start_offset":-20,"events":[{"kind":"payments","offsets":[-14,-1],"amount":200}],"operations":[{"kind":"overdue_override","action":"void","source_index":0,"reason":"ลบแถวขาดส่งทดสอบโดยไม่ลบเงินจริง"}],"additional_contract":{"id":"C1021","product_id":"P1002","start_offset":0,"events":[]}}
+  ]
+}
