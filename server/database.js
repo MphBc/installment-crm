@@ -48,6 +48,6 @@ function openDatabase(filename,{clock=()=>new Date().toISOString(),now=clock()}=
   function assessment(contract,transactions,asOf,transactionId,actor,now){
     const a=F.account(contract,transactions,asOf);db.prepare('INSERT INTO interest_assessments VALUES(?,?,?,?,?,?,?,?,?,?)').run(crypto.randomUUID(),contract.id,asOf,a.accrued_cents,a.paid_cents,a.waived_cents,JSON.stringify(a.segments),transactionId,actor.id,now);return a;
   }
-  return {db,state,writeState,atomic,audit,newTransactionId,assessment,getSetting,setSetting,close:()=>db.close()};
+  return require('./store-repository.js').attach({db,state,writeState,atomic,audit,newTransactionId,assessment,getSetting,setSetting,close:()=>db.close()});
 }
 module.exports={openDatabase};

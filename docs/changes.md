@@ -1,5 +1,49 @@
 # บันทึกการเปลี่ยนแปลง Installment CRM
 
+### Self-service Forgot Password and shared Reset UI (2026-12-23)
+
+- Added centered Login text link, a reusable email form with prefill/back/loading/cooldown, and a standalone request page for expired-link recovery. Added a public same-origin/allowlisted API that accepts only email, applies bounded process-local email/IP limits and returns identical conditional messages regardless of account/provider result. The Auth adapter reuses the environment-configured recovery helper; no profile lookup or account creation occurs for public requests.
+- Shared Invite/Recovery page now labels recovery separately, uses eye icons and displays the exact reset success toast before logout/Login redirect. Existing active-profile/role/RLS guards remain authoritative. No financial calculation, table, secret, Dashboard configuration, migration or deployment changed.
+- Added automated HTTP/Auth mock/limiter tests and real local-browser UI tests at 1440/390px with explicitly simulated Auth delivery. Live email/new-password/old-password acceptance requires a dedicated staging account. The user chose to defer existing Supabase full-reload session persistence; it remains memory-only and is explicitly reported. See [configuration and report](forgot-password.md).
+- Verification completed: 197 Node tests passed, zero failures; Forgot/Invite/Recovery local browser tests and existing cross-origin authentication browser regression passed; JavaScript syntax and diff whitespace checks passed. No live Supabase email/password change or production deployment was performed.
+
+### User Invitation and Set Password (2026-12-23)
+
+- Inspected source still created Supabase users with an admin-supplied password. Added configured invite redirect, admin resend/recovery, and a themed standalone Set Password page. Supabase Auth receives the password directly; CRM endpoints reject password/role/identity overrides during setup. Supabase user management no longer asks the admin for a password; SQLite remains as before.
+- Added memory-only callback handling, readonly email, validation/show-hide, controlled invalid/expired/used-link errors, logout completion/retry and login redirect. Backend verifies the token/profile and actual Auth password readiness. SQL 10 adds a server-only RPC and strengthens existing RPC/RLS helpers without changing roles or disabling RLS. SQL remains for manual staging review; no live accounts, passwords, emails or production were changed.
+- Final full regression run: 192 Node tests passed; local browser tests with simulated Auth and two origins passed at 1440/390px, as did the existing real HTTP/SQLite transport browser regression. PostgreSQL/PLpgSQL syntax parsing passed; SQL was not executed. See [full setup/report](user-invitation.md) for limitations and required staging verification.
+
+### Supabase Login: explicit server Auth read grants (2026-12-12)
+
+- Read-only remote diagnostics: health RPC succeeds; direct `profiles` and `app_settings` reads return `42501 permission denied for table`. The installed RPC EXECUTE grants alone do not authorize SDK table reads used by the existing Auth adapter.
+- Added separately reviewed `supabase/rpc/09_backend_auth_read_permissions.sql` with only column SELECT grants to service_role for profile fields and session key/value. Added corresponding read-only checks to 07 and setup instructions. No RLS/browser/financial privileges, business formulas, data or secret values changed. SQL remains for manual execution; no user-password login was attempted.
+
+### ตรวจ Existing Columns ทั้งชุดก่อนเพิ่ม Schema (2026-12-11)
+
+- ผู้ใช้พบERROR42701 source_transaction_idของpayment_gap_overridesมีอยู่แล้วหลังแก้entry_mode ชี้ว่าการแก้เฉพาะรายคอลัมน์ไม่ครอบคลุมActualSchema จึงเปลี่ยน02ให้มีcompatibilitymanifestครบ47ADDcolumns ตรวจformat_type/generated/identity/NULLที่ขัดกับRequired/FKtarget+delete actionก่อนใช้ของเดิมต่อและรวมerrorเป็นรายงานเดียว ทุกADDใช้IF NOT EXISTSหลังguard ไม่DROP/เขียนทับข้อมูลเพื่อให้ผ่าน
+- EnforceNOTNULL11คอลัมน์หลังreuseโดยไม่fillNULL; ตรวจเพิ่ม/validateFK3ช่องชัดเจนแม้inlineFKจะถูกข้ามจากIFNOTEXISTS และถอดrandomdefaultของFK ตั้งnewsequenceเหนือMAXเดิมเพื่อไม่ชนเลขที่มีอยู่ Baselineยังเก็บคอลัมน์เดิมทั้งหมดให้Rollbackคืนmetadataได้ รักษาjournalguardห้ามรันซ้ำหลังcommit อัปเดตคู่มือROLLBACKtransactionที่errorแล้วเริ่ม02ฉบับใหม่ทั้งไฟล์
+- ตรวจPostgreSQL/PLpgSQLแบบparse-onlyครบ5ไฟล์162statements/18bodies และตรวจASTว่าทุก47ADDมีmissing_ok+typeguard มีenforcementFK/NNครบ ไม่ExecuteSQL/ต่อฐานจริง ไม่แก้SourceRuntime/BusinessLogicหรือไฟล์05ที่รักษาexistingcolumnsอยู่แล้ว ไม่Commit/Push
+
+### รองรับ entry_mode ที่มีอยู่ก่อน Migration (2026-12-11)
+
+- ผู้ใช้รัน02แล้วพบERROR42701 column transactions.entry_mode already exists ซึ่งไม่ปรากฏในContextDDLเดิม แก้02ตรวจpg_attributeก่อนนำคอลัมน์เดิมมาใช้ ต้องเป็นplain writable text ไม่ใช่generated/identity หากไม่ตรงหยุดเพื่อreview ใช้ADD COLUMN IF NOT EXISTSเฉพาะคอลัมน์นี้ คงข้อมูล/default/nullabilityและbaselineเดิม ไม่DROP/แปลงข้อมูลเอง
+- ตรวจ05ว่าใช้baselinecolumnmetadataและไม่DROPcolumn/table จึงคงentry_modeที่มีมาก่อนอยู่แล้ว อัปเดตคู่มือROLLBACKtransactionที่errorแล้วรัน02ฉบับใหม่ทั้งไฟล์ ไม่ข้ามjournalguardหรือไป03ต่อ ไม่ExecuteSQL/เชื่อมฐานจริง
+
+### SQL Migration Pack สำหรับ Supabase — Draft, ไม่ Execute (2026-12-11)
+
+- เพิ่มsupabase/migrations/01_pre_migration_check.sql, 02_schema_migration.sql, 03_rls_policies.sql, 04_post_migration_check.sql, 05_rollback.sql และREADME อ้างอิงContextDDL11Tables/Sourceเงินจริง ยังไม่เข้าถึงActualSQLcatalogและยังไม่ได้รับProposed13Tablesฉบับเต็ม จึงระบุชัดว่าร่างเพิ่มproduct_pricesกับinterest_recordsตามSourceพร้อมเหตุผล
+- Precheckอ่านcatalog/PK/FK/types/defaults/RLS/grants/roles/triggersและblockorphans/duplicates/precisionผิด; Migrationใช้transaction+lock+privatejournal/dropUUIDFKdefaults/AuthFK/validatedtypes+constraints/indexes เก็บlegacyledger0ไม่เดาdeltas/charge/chronologicaltie/snapshotย้อนหลัง Canonicalledger1มีcash/principal/discount/waiverchecksและdeferredcontractlock/aggregatechecks ไม่แทนสูตรJS/Audit/Idempotencyatomicadapter
+- RLSเปิดเสมอ ใช้restrictivefenceครอบoldpolicies revokecolumn/tablewrites อ่านตามactiveroleและredactcost/arbitrarymetadata ไม่มีselfrolepromote/anon access/auditedrecordeditsผ่านBrowser Auditป้องกันUPDATE/DELETE/TRUNCATE Financialrowใช้softvoid Rollbackคืนoriginalcolumnmetadata/textแบบguarded คงnewtables/columns/data/RLSและmaintenance deny-all หากrowhashเปลี่ยนจะabortไม่ทับข้อมูลใหม่
+- ตรวจSyntaxด้วยPostgreSQL18nativeWASMparserและPL/pgSQLparserแบบparse-only รวม5ไฟล์ ไม่มีSQLexecutedหรือDatabaseconnection ไม่เพิ่มdependencyโปรเจกต์ ตรวจไม่มีDROP TABLE/COLUMN/CASCADE/DISABLE RLSและทุกไฟล์มีtransaction ไม่แก้SourceCode/UI/BusinessLogicค้างจากงานก่อน ไม่Commit/Push/Deployรอบนี้ ผลExecution/RealRLS/Concurrencyยังต้องทดสอบด้วยผู้ดูแลในStagingหลังตรวจ01
+
+### Prepare GitHub Pages / Render Transport และทบทวนฐาน Supabase (2026-12-11)
+
+- ตรวจRepositoryที่เชื่อมGitHubพบFrontendเดิมเรียกrelative /api บนPagesและerrorแนะนำlocalhost Backendbind127.0.0.1/AuthCookieSameSiteStrictและCRUDยังSQLite ไม่ได้เชื่อมSupabaseเป็นrepositoryadapter ผู้ใช้ยืนยันเลือกSupabase
+- เพิ่มPublicAPIconfig/HTTPSresolver, แก้Backend/SupabaseConfig requestsและBackup/Excelให้ใช้BaseURLและauthenticatedBlobdownload ปรับserverPORT/HOST0.0.0.0ตามproduction, ExactOriginCORS/OPTIONS, opaquebearerSessionเฉพาะmemoryสำหรับcross-origin (same-originCookieเดิม) คงCSRF/role/hash/revocation ไม่ใช้LocalStorage เพิ่มnpmstart/Node24engines/envตัวอย่างและHealthที่รายงานstorageจริง ล้างmockarraysก่อนHTTPRenderไม่fallbackเป็นprototypeเมื่อAPIล้มเหลว
+- เพิ่มProductionstorageguard: SupabaseCRUD/Authadapterยังไม่มี ให้failชัดเจนก่อนเปิดSQLiteแทนตามเป้าผู้ใช้ ไม่DeployRenderหรือสร้างresource/diskให้เอง ไม่Migration ไม่แก้Schema/RLS/สูตรการเงิน เก็บContextDDLที่ผู้ใช้ให้เป็นข้อค้นพบในdocs/supabase-schema-review.md พบFKdefaultUUIDสุ่ม/ไม่มีAuthFK/UniqueและSnapshotmetadataไม่ครบ/RLSยังไม่ปรากฏ ไม่ExecuteDDL
+- คู่มือdocs/render-deployment.mdระบุBuild/Start/Env/APIBaseURL/Health/Auth/RLS/EndpointAudit/Blockers อัปเดตarchitecture/requirements มีtests/deployment.test.cjsและtests/deployment-browser.cjsสำหรับการปฏิเสธStorageผิด/URL/CORS/Auth/CSRF/สิทธิ์/Logout และbrowserข้ามOriginจริง
+- ตรวจจริง: Node173/173ผ่าน; Edgecross-origin+subpath login/state/logout/noHTTPmocks/noTokenPersistenceผ่าน; interest-browserเดิมexit0รวมการเงิน/Popup/Summary/Backup/Excel/Clipboard; syntaxและdiffcheckผ่าน ใช้ฐานทดสอบชั่วคราว ไม่มีการทดสอบRender/SupabaseCRUDจริง โค้ดแก้เฉพาะWorkingTreeในinstallment-crm ยังไม่Commit/Push/Deployรอบนี้
+
 ### ลบแถวตัวอย่างในตารางการชำระเงิน (2026-12-11)
 
 - ลบ static sample rows 3 แถวจาก index.html เฉพาะหน้าการชำระเงิน คง tbody ว่างและโครงสร้างตารางเดิม renderPaymentRows เติมรายการจาก transactions ตามเดิม ไม่แก้ JavaScript, Business Logic หรือข้อมูลในฐานข้อมูล
@@ -546,3 +590,9 @@
 
 - ระบุข้อจำกัดจริง หรือระบุว่าไม่มีข้อจำกัดใหม่ที่พบ
 ```
+
+## 2026-12-11 ? Supabase Auth, backend adapter and atomic commit (review/staging only)
+
+Implemented explicit Supabase provider in the existing Node server, verified Auth/profile/session handling, isolated request repository, 13-table UUID/source-model mapping, protected template/settings persistence, and one server-only commit RPC for canonical financial rows plus audit/idempotency. SQLite files and financial formulas are unchanged; no silent fallback. Supabase source snapshots preserve financial precision, costs and calendar metadata. Frontend refresh/logout uses memory-only tokens and the existing UI/handlers.
+
+New RPC SQL in supabase/rpc is separate from applied schema migrations and was not executed. No live credentials or Auth admin account were created. Added staging/admin/Render instructions and reversible RPC privilege shutdown. Local verification: 184 Node tests passed (including 11 new fake-Supabase HTTP cases), existing cross-origin real-browser test passed, SQL/PLpgSQL parser passed. Live Supabase Auth, RLS, PostgreSQL concurrency/atomicity and actual-data financial replay remain NOT TESTED; production remains gated. See [full report](supabase-backend.md).

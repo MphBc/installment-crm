@@ -1,5 +1,7 @@
 # Installment CRM
 
+GitHub Pages + Render: ดู [Deployment Guide](docs/render-deployment.md) — CRUD/AuthยังSQLite ผู้ใช้เลือกSupabaseจึงยังต้องทำadapterและตรวจRLSก่อนเปิดProduction การตั้งURL/Keyไม่ย้ายฐานข้อมูลให้อัตโนมัติ
+
 Repository/Package: `installment-crm` — [ชื่อไฟล์และการเตรียมขึ้น GitHub](docs/repository-guide.md)
 
 Frontend ใช้ HTML/CSS/JavaScript เดิม ส่วนข้อมูลจริงใช้ Node.js + SQLite ไม่มี npm dependency สำหรับ Backend

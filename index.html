@@ -241,6 +241,7 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
 @media(max-width:560px){.summary-action-row{flex-wrap:wrap;gap:8px}.summary-action-left{width:100%;flex-wrap:nowrap}.summary-action-left button{flex:1;min-width:0;font-size:14px;padding:10px 8px}.summary-next{width:100%}.summary-toast{bottom:20px}}
 </style>
 <link rel="stylesheet" href="ui-theme.css">
+<link rel="stylesheet" href="auth-flow.css">
 </head>
 <body>
 <div class="app">
@@ -814,7 +815,7 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
     <footer class="document-export-footer"><button type="button" data-document-export="docx" onclick="exportContractDocument('docx')">ดาวน์โหลด Word</button><button type="button" data-document-export="pdf" class="btn-primary" onclick="exportContractDocument('pdf')">ดาวน์โหลด PDF</button><button type="button" data-document-export="png" onclick="exportContractDocument('png')">ดาวน์โหลด PNG</button></footer>
   </div>
 </div>
-<div id="backendLogin" class="auth-overlay" hidden><form class="auth-box" onsubmit="backendLogin(event)"><h1>เข้าสู่ระบบ</h1><p class="muted">Installment CRM</p><div class="field"><label for="backendUsername">ชื่อผู้ใช้</label><input id="backendUsername" required autocomplete="username"></div><div class="field"><label for="backendPassword">รหัสผ่าน</label><input id="backendPassword" type="password" required autocomplete="current-password"></div><p id="backendLoginError" role="alert"></p><button id="backendLoginButton" type="submit" class="btn-primary">เข้าสู่ระบบ</button></form></div>
+<div id="backendLogin" class="auth-overlay" hidden><form class="auth-box" onsubmit="backendLogin(event)"><h1>เข้าสู่ระบบ</h1><p class="muted">Installment CRM</p><div class="field"><label for="backendUsername">ชื่อผู้ใช้</label><input id="backendUsername" required autocomplete="username"></div><div class="field"><label for="backendPassword">รหัสผ่าน</label><input id="backendPassword" type="password" required autocomplete="current-password"></div><p id="backendLoginError" role="alert"></p><button id="backendLoginButton" type="submit" class="btn-primary">เข้าสู่ระบบ</button><a id="backendForgotLink" href="forgot-password.html" class="auth-text-link">ลืมรหัสผ่าน?</a></form><section id="backendForgotPasswordPanel" class="auth-box" hidden aria-label="Forgot password"></section></div>
 <div id="sidebarTooltip" class="sidebar-tooltip" role="tooltip" hidden></div>
 <div id="transactionSummaryToast" class="summary-toast" role="status" aria-live="polite" hidden></div>
 <div id="contractFinancialDetailModal" class="modal" onclick="if(event.target===this)closeModal('contractFinancialDetailModal')"><section class="modal-box financial-detail-modal" role="dialog" aria-modal="true" aria-labelledby="financialDetailTitle" tabindex="-1"><div class="topbar"><h2 id="financialDetailTitle">รายละเอียดการเงิน</h2><button type="button" aria-label="ปิดรายละเอียดการเงิน" onclick="closeModal('contractFinancialDetailModal')">×</button></div><dl id="financialDetailValues" class="financial-detail-grid"></dl></section></div>
@@ -889,15 +890,19 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
 <script src="transaction-summary.js"></script>
 <script src="customer-wizard.js"></script>
 <script src="contract-documents.js"></script>
+<script src="frontend-config.js"></script>
+<script src="api-config.js"></script>
 <script src="supabase-config.js"></script>
 <script src="supabase-client.js"></script>
 <script src="backend-client.js"></script>
+<script src="forgot-password.js"></script>
 <script src="editable-interest.js"></script>
 <script src="contract-financial-ui.js"></script>
 <script src="transaction-management.js"></script>
 <script src="overdue-overrides-ui.js"></script>
 <script src="payment-behavior-ui.js"></script>
 <script>
+if(location.protocol!=='file:'){products.length=0;customers.length=0;contracts.length=0;transactions.length=0;}
 initializeCustomerWizard();initializePaymentData();
 startOverdueClock();initializeDocumentTemplatesUI();
 renderProducts();populateProductSelect();renderCustomerRows();renderContractRows();renderPaymentRows();

@@ -1,8 +1,18 @@
 # โครงสร้าง Installment CRM
 
+Forgot Password (2026-12-23): `forgot-password.js` renders one reusable email form in Login and the standalone recovery-request page. Public `/api/auth/forgot-password` uses `server/password-reset.js` for normalized, bounded per-email/IP limiting and the existing Auth adapter for configured recovery email. Invite/reset reuse `set-password.*` and existing completion guards. No schema/storage/session-persistence or financial-core changes. See [flow and manual configuration](forgot-password.md).
+
+User Invitation (2026-12-23): `server/invitation-config.js` validates an environment-owned redirect; `set-password.*` handles the recipient's memory-only Supabase session and direct Auth password update. Node setup endpoints accept no passwords or role/identity payloads; server-only RPC 10 checks Auth readiness and strengthens existing authorization helpers. No financial modules/schema changed. See [implementation and manual setup](user-invitation.md).
+
+Supabase Backend Phases 1-3 (2026-12-11): [current implementation, trust boundary, mapping, environment and staging gates](supabase-backend.md). Explicit provider selection now supports Supabase Auth and a 13-table server-only RPC adapter; SQLite remains available only when explicitly selected. Existing financial cores are unchanged. No live SQL, automatic data migration or production deployment was performed. Earlier Supabase diagnostics-only/adapter-not-implemented entries below describe historical stages, not this implementation.
+
 ตรวจสอบ ณ 2026-12-06 (Asia/Bangkok) อ่านร่วมกับ [requirements](requirements.md) และ [กฎพัฒนา](../AGENTS.md)
 
 ## รูปแบบแอปพลิเคชัน
+
+Supabase Migration Draft 2026-12-11: เพิ่มSQL5ขั้นตอนในsupabase/migrationsพร้อมREADME เป็นข้อเสนอ13publictables (11เดิม+product_prices/interest_records) และprivatejournalสำหรับnon-destructive rollback มีprecheckactualcatalog, guardedtype/default/FK/indexchanges, canonicalledgerแยกlegacy, deferredaggregateguards, auditimmutable, readonlyRLS+columnredaction ไม่มีExecute/Migrationจริงหรือเปลี่ยนJS/DataProvider ยังต้องActualcatalog/Proposed13Tablesฉบับเต็มและBackendadapterก่อนเปิดwrite
+
+Render/GitHub Pages 2026-12-11: frontend-config.js/api-config.jsโหลดก่อนBackend/Supabase clients รวมAPI OriginสำหรับJSONและBlob downloads; HTTPbootstrapล้างprototypearraysก่อนrender ส่วนfile://ยังเป็นexplicitprototype server/deployment-config.jsแยกHost/PORT/PublicOrigin/Allowlist/Storageguardจากserver.js server/app.jsเพิ่มOPTIONS/CORS exactoriginและอ่านBearer64hexในsessionเดิม Cross-originLoginส่งopaqueaccessTokenเฉพาะmemory ไม่persist/ไม่ใช่SupabaseJWT MutationคงCSRFและRoleทุกเส้น HealthรายงานSQLite/schema3และSupabaseCRUD=falseตามจริง ไม่เพิ่มDBadapterใหม่จนมีSchema/RLS/Atomic designครบ ผู้ใช้เลือกSupabaseจึงปฏิเสธstartupproductionที่ยังไม่รองรับ ดู [Deployment](render-deployment.md)
 
 Repository hygiene 2026-12-11: ใช้ชื่อ `installment-crm` และEnglish kebab-caseตาม [Repository Guide](repository-guide.md) เพิ่มUTF-8/line-ending configและcleanupเฉพาะgenerated test artifacts ไม่มีการย้ายSource/เปลี่ยนscript orderหรือruntime path; vendorคงเป็นruntime assets .env/data/node_modules/test outputsไม่ขึ้นGit
 

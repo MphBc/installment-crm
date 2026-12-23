@@ -1,17 +1,39 @@
 // file:// retains the isolated prototype. HTTP runs against the authenticated server.
-const crmBackend={authenticated:false,user:null,csrf:'',capabilities:{},revision:0,state:null,prototype:null};
+const crmBackend={authenticated:false,user:null,csrf:'',token:'',refreshToken:'',expiresAt:0,authProvider:'',capabilities:{},revision:0,state:null,prototype:null};
 const backendActive=()=>crmBackend.authenticated;
 const backendCan=permission=>({admin:['payments','discount','waiver','edit','delete','policy','catalog'],manager:['payments','discount','waiver','edit','delete'],cashier:['payments'],viewer:[]})[crmBackend.user?.role]?.includes(permission)||false;
 let backendPaymentKey=null,backendDeleteKey=null,backendDeleteReview=false,backendAdjustmentReview=null;
-async function backendRequest(path,{method='GET',body,key}={}){
-  const response=await fetch(path,{method,credentials:'same-origin',headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(method==='GET'?{}:{'X-CSRF-Token':crmBackend.csrf,'Idempotency-Key':key||crypto.randomUUID()})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+let backendRefreshing=null;
+async function refreshBackendSession(){
+  if(!crmBackend.refreshToken)throw Object.assign(Error('กรุณาเข้าสู่ระบบใหม่'),{status:401});
+  if(!backendRefreshing)backendRefreshing=(async()=>{
+    const response=await fetch(CRMApi.endpoint('/api/refresh'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refreshToken:crmBackend.refreshToken})});
+    let data;try{data=await response.json();}catch{throw Error('Backend ไม่ตอบกลับเป็น JSON');}
+    if(!response.ok)throw Object.assign(Error(data.error||'Session หมดอายุ'),{status:response.status});
+    acceptBackendSession(data);
+  })().catch(error=>{showBackendLogin();throw error;}).finally(()=>{backendRefreshing=null;});
+  return backendRefreshing;
+}
+async function backendRequest(path,{method='GET',body,key,retried=false}={}){
+  if(crmBackend.authProvider==='supabase'&&crmBackend.token&&path!=='/api/login'&&Date.now()>=crmBackend.expiresAt*1000-30000)await refreshBackendSession();
+  key=key||crypto.randomUUID();
+  const url=typeof CRMApi!=='undefined'?CRMApi.endpoint(path):path;
+  const response=await fetch(url,{method,credentials:'same-origin',headers:{...(crmBackend.token?{Authorization:'Bearer '+crmBackend.token}:{}),...(body===undefined?{}:{'Content-Type':'application/json'}),...(method==='GET'?{}:{'X-CSRF-Token':crmBackend.csrf,'Idempotency-Key':key||crypto.randomUUID()})},...(body===undefined?{}:{body:JSON.stringify(body)})});
   const text=await response.text();let data;
-  try{data=JSON.parse(text);}catch{throw Error('เชื่อมต่อ API ไม่สำเร็จ กรุณาเปิดระบบที่ http://127.0.0.1:3000 ผ่าน node server.js แทน Live Server');}
-  if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Server ส่งข้อมูลไม่ถูกต้อง กรุณาเปิดระบบที่ http://127.0.0.1:3000');
-  if(!response.ok){if(response.status===401&&path!=='/api/login')showBackendLogin();throw Object.assign(Error(data.error||'Server ไม่สามารถทำรายการได้'),{status:response.status,...data});}return data;
+  try{data=JSON.parse(text);}catch{throw Error('API ไม่ได้ตอบกลับเป็น JSON กรุณาตรวจ API Base URL และสถานะ Backend');}
+  if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Backend ส่งข้อมูลไม่ถูกต้อง');
+  if(!response.ok){if(response.status===401&&path!=='/api/login'){if(!retried&&crmBackend.authProvider==='supabase'&&crmBackend.refreshToken){await refreshBackendSession();return backendRequest(path,{method,body,key,retried:true});}showBackendLogin();}throw Object.assign(Error(data.error||'Server ไม่สามารถทำรายการได้'),{status:response.status,...data});}return data;
+}
+async function backendDownload(path,filename){
+  try{
+    if(crmBackend.authProvider==='supabase'&&Date.now()>=crmBackend.expiresAt*1000-30000)await refreshBackendSession();
+    const response=await fetch(typeof CRMApi!=='undefined'?CRMApi.endpoint(path):path,{credentials:'same-origin',headers:crmBackend.token?{Authorization:'Bearer '+crmBackend.token}:{}});
+    if(!response.ok){if(response.status===401)showBackendLogin();let data;try{data=await response.json();}catch{}throw Error(data?.error||'ดาวน์โหลดจาก Backend ไม่สำเร็จ');}
+    const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=blob.type.includes('json')?filename.replace(/\.sqlite$/,'.json'):filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  }catch(error){backendNotice(error.message);}
 }
 function backendNotice(text){const toast=el('transactionSummaryToast');clearTimeout(transactionSummaryToastTimer);toast.textContent=text;toast.hidden=false;transactionSummaryToastTimer=setTimeout(()=>toast.hidden=true,6000);}
-function showBackendLogin(){crmBackend.authenticated=false;document.querySelector('.app').inert=true;el('backendLogin').hidden=false;el('backendUsername').focus();}
+function showBackendLogin(){crmBackend.authenticated=false;crmBackend.token='';crmBackend.refreshToken='';crmBackend.expiresAt=0;document.querySelector('.app').inert=true;el('backendLogin').hidden=false;el('backendUsername').focus();}
 function backendSnapshot(){return JSON.parse(JSON.stringify({products,customers,contracts,transactions,payment_methods:paymentMethodLabels}));}
 async function initializeBackend(){
   if(location.protocol==='file:'){el('backendSession').hidden=false;el('backendUserLabel').textContent='โหมดตัวอย่าง';el('backendSession').title='ข้อมูลไม่บันทึกถาวร เปิดผ่าน Server เพื่อใช้งานข้อมูลจริง';el('backendSession').querySelector('button').hidden=true;return;}
@@ -19,8 +41,9 @@ async function initializeBackend(){
   try{const result=await backendRequest('/api/session');acceptBackendSession(result);}catch(error){if(error.status!==401)el('backendLoginError').textContent=error.message;}
 }
 function acceptBackendSession(result){
-  crmBackend.authenticated=true;crmBackend.user=result.user;crmBackend.csrf=result.csrf;crmBackend.capabilities=result.capabilities;
-  hydrateBackendState(result.state);document.querySelector('.app').inert=false;el('backendLogin').hidden=true;
+  crmBackend.authenticated=true;crmBackend.user=result.user;crmBackend.csrf=result.csrf;crmBackend.token=result.accessToken||crmBackend.token||'';crmBackend.capabilities=result.capabilities;
+  crmBackend.refreshToken=result.refreshToken||crmBackend.refreshToken;crmBackend.expiresAt=result.expiresAt||crmBackend.expiresAt;crmBackend.authProvider=result.authProvider||crmBackend.authProvider;
+  if(result.state)hydrateBackendState(result.state);document.querySelector('.app').inert=false;el('backendLogin').hidden=true;
   el('backendSession').hidden=false;el('backendUserLabel').textContent=result.user.username;
 }
 async function backendLogin(event){
@@ -35,10 +58,16 @@ function hydrateBackendState(state){
   priceSequence=Math.max(0,...products.flatMap(p=>(p.prices||[]).map(price=>Number(price.id.slice(2))||0)));
   paymentMethodSequence=Math.max(0,...Object.keys(state.payment_methods).map(id=>Number(id.match(/^method(\d+)$/)?.[1])||0));
   Object.keys(paymentMethodLabels).forEach(key=>delete paymentMethodLabels[key]);Object.assign(paymentMethodLabels,state.payment_methods);
+  if(state.document_templates&&typeof documentTemplates!=='undefined'){documentTemplates.splice(0,documentTemplates.length,...state.document_templates);if(typeof renderDocumentTemplates==='function')renderDocumentTemplates();}
   interestSettings.history=state.policies;Object.assign(interestSettings,state.policies.at(-1)||{status:'disabled',enabled:false,collection_enabled:false,rate:InterestCore.config.referenceRate,period:'',kind:'default',basis:'overdue_installment_principal',day_count:'actual_calendar',allocation_order:'',effective_date:todayBangkok(),approved_by:null,approved_at:null});
   paymentGapCache.clear();interestPreviewCache.clear();quickAmountHistoryCache.clear();quickAmountRenderKey='';
   initializePaymentData();renderProducts();populateProductSelect();renderCustomerRows();renderContractRows();renderPaymentRows();
   const admin=crmBackend.user.role==='admin',manager=admin||crmBackend.user.role==='manager';
+  const invite=crmBackend.authProvider==='supabase',password=el('backendNewPassword');
+  password.closest('.field').hidden=invite;password.required=!invite;password.disabled=invite;if(invite)password.value='';
+  el('backendNewUsername').type=invite?'email':'text';el('backendNewUsername').maxLength=invite?254:80;
+  document.querySelector('label[for="backendNewUsername"]').textContent=invite?'อีเมลผู้ใช้ใหม่':'ชื่อผู้ใช้ใหม่';
+  el('backendUserForm').querySelector('[type="submit"]').textContent=invite?'ส่งคำเชิญ':'เพิ่มผู้ใช้';
   el('backendManagement').hidden=!manager;el('backendUserForm').hidden=!admin;
   el('backendUsersButton').hidden=!admin;
   el('backendImportButton').hidden=!admin||!!state.contracts.length||!!state.customers.length||!!state.products.length;
@@ -57,7 +86,7 @@ async function downloadBackendBackup(){
   if(!backendActive()){
     try{const state=backendSnapshot();state.products=await Promise.all(state.products.map(backendProductForStorage));const blob=new Blob([JSON.stringify({format:'installment-crm-prototype-v1',exported_at:new Date().toISOString(),state})],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='crm-prototype-'+todayBangkok()+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);backendNotice('ส่งออกไฟล์ย้ายข้อมูล JSON แล้ว โหมดตัวอย่างยังไม่บันทึกถาวร');}catch(error){backendNotice(error.message);}return;
   }
-  if(crmBackend.user.role!=='admin'){backendNotice('เฉพาะผู้ดูแลเท่านั้นที่ดาวน์โหลด Backup ได้');return;}const link=document.createElement('a');link.href='/api/backup';link.download='crm-backup.sqlite';document.body.append(link);link.click();link.remove();
+  if(crmBackend.user.role!=='admin'){backendNotice('เฉพาะผู้ดูแลเท่านั้นที่ดาวน์โหลด Backup ได้');return;}return backendDownload('/api/backup','crm-backup.sqlite');
 }
 async function backendImportPrototype(){
   let state=crmBackend.prototype;const file=el('backendMigrationFile').files[0];
@@ -67,8 +96,13 @@ async function backendImportPrototype(){
     state={...state,products:await Promise.all(state.products.map(backendProductForStorage))};const result=await backendRequest('/api/import',{method:'POST',body:{state}});hydrateBackendState(result.state);backendNotice('นำเข้าข้อมูลแล้ว โดยไม่เปิดเรียกเก็บดอกเบี้ยให้อัตโนมัติ');
   }catch(error){backendNotice(error.message);}
 }
-async function createBackendUser(event){event.preventDefault();try{await backendRequest('/api/users',{method:'POST',body:{username:el('backendNewUsername').value,password:el('backendNewPassword').value,role:el('backendNewRole').value}});el('backendNewPassword').value='';el('backendManagementStatus').textContent='เพิ่มผู้ใช้แล้ว';}catch(error){el('backendManagementStatus').textContent=error.message;}}
-async function loadBackendUsers(){try{const result=await backendRequest('/api/users');el('backendUsers').innerHTML='<table><thead><tr><th>ชื่อผู้ใช้</th><th>บทบาท</th><th>สถานะ</th><th></th></tr></thead><tbody>'+result.users.map(u=>`<tr><td>${escapeHtml(u.username)}</td><td>${escapeHtml(u.role)}</td><td>${u.disabled?'ปิดใช้งาน':'เปิดใช้งาน'}</td><td><button type="button" data-backend-user="${escapeHtml(u.id)}" data-disabled="${u.disabled?'0':'1'}">${u.disabled?'เปิดใช้งาน':'ปิดใช้งาน'}</button></td></tr>`).join('')+'</tbody></table>';}catch(error){el('backendManagementStatus').textContent=error.message;}}
+async function createBackendUser(event){event.preventDefault();const button=el('backendUserForm').querySelector('[type="submit"]');if(button.disabled)return;button.disabled=true;try{await backendRequest('/api/users',{method:'POST',body:{username:el('backendNewUsername').value,role:el('backendNewRole').value,...(crmBackend.authProvider==='supabase'?{}:{password:el('backendNewPassword').value})}});el('backendNewPassword').value='';el('backendManagementStatus').textContent=crmBackend.authProvider==='supabase'?'ส่งคำเชิญแล้ว ผู้ใช้ตั้งรหัสผ่านจากอีเมลได้':'เพิ่มผู้ใช้แล้ว';}catch(error){el('backendManagementStatus').textContent=error.message;}finally{button.disabled=false;}}
+el('backendUsers').addEventListener('click',async event=>{
+  const button=event.target.closest('[data-backend-invite]');if(!button)return;button.disabled=true;
+  try{const r=await backendRequest('/api/users/'+encodeURIComponent(button.dataset.backendInvite)+'/invitation',{method:'POST',body:{}});el('backendManagementStatus').textContent=r.delivery==='recovery'?'ส่งลิงก์ตั้งรหัสผ่านใหม่แล้ว':'ส่งคำเชิญใหม่แล้ว';}
+  catch(error){el('backendManagementStatus').textContent=error.message;}finally{button.disabled=false;}
+});
+async function loadBackendUsers(){try{const result=await backendRequest('/api/users');el('backendUsers').innerHTML='<table><thead><tr><th>ชื่อผู้ใช้</th><th>บทบาท</th><th>สถานะ</th><th></th></tr></thead><tbody>'+result.users.map(u=>`<tr><td>${escapeHtml(u.username)}</td><td>${escapeHtml(u.role)}</td><td>${u.disabled?'ปิดใช้งาน':'เปิดใช้งาน'}</td><td><button type="button" data-backend-user="${escapeHtml(u.id)}" data-disabled="${u.disabled?'0':'1'}">${u.disabled?'เปิดใช้งาน':'ปิดใช้งาน'}</button>${crmBackend.authProvider==='supabase'&&!u.disabled?` <button type="button" data-backend-invite="${escapeHtml(u.id)}">ส่งลิงก์ตั้งรหัสผ่าน</button>`:''}</td></tr>`).join('')+'</tbody></table>';}catch(error){el('backendManagementStatus').textContent=error.message;}}
 el('backendUsers').addEventListener('click',async event=>{const button=event.target.closest('[data-backend-user]');if(!button)return;try{await backendRequest('/api/users/'+encodeURIComponent(button.dataset.backendUser),{method:'PATCH',body:{disabled:button.dataset.disabled==='1'}});await loadBackendUsers();}catch(error){el('backendManagementStatus').textContent=error.message;}});
 let backendAuditLoading=false;
 async function loadBackendAudit(before=null){
@@ -81,6 +115,17 @@ async function loadBackendAudit(before=null){
   }catch(error){el('backendManagementStatus').textContent=error.message;}finally{backendAuditLoading=false;}
 }
 async function persistBackendCatalog(changes){const result=await backendRequest('/api/catalog',{method:'POST',body:{revision:crmBackend.revision,...changes}});hydrateBackendState(result.state);return result;}
+async function persistBackendTemplates(){
+  if(!backendActive()||crmBackend.authProvider!=='supabase')return;
+  try{const result=await backendRequest('/api/document-templates',{method:'POST',body:{revision:crmBackend.revision,templates:documentTemplates}});hydrateBackendState(result.state);}
+  catch(error){hydrateBackendState(crmBackend.state);backendNotice(error.message);}
+}
+async function persistBackendDocument(contractId){
+  if(!backendActive()||crmBackend.authProvider!=='supabase')return;
+  const current=contracts.find(c=>c.id===contractId),saved=crmBackend.state.contracts.find(c=>c.id===contractId);
+  if(JSON.stringify(current?.document_versions)===JSON.stringify(saved?.document_versions))return;
+  try{await persistBackendCatalog({contracts});}catch(error){hydrateBackendState(crmBackend.state);throw error;}
+}
 async function persistBackendProduct(product,index){
   el('productError').textContent='';
   try{
