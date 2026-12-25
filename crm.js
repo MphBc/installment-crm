@@ -105,6 +105,7 @@ function openCustomer(){
   el('saveCustomerButton').textContent='บันทึกลูกค้า';
   ['customerName','customerAge','customerNationality','customerPhone'].forEach(id=>el(id).readOnly=false);
   document.getElementById('customerId').value=nextCustomerId();
+  el('customerId').readOnly=false;el('customerId').dataset.suggested=el('customerId').value;delete el('customerId').dataset.manual;el('customerId').setCustomValidity('');
   document.getElementById('startDate').value=todayBangkok();
   populateProductSelect();fillCustomerProduct();switchDueField();calculateNextDue();
   openModal('customerModal');showCustomerWizardStep(1);
@@ -239,7 +240,7 @@ function todayBangkok(){
   const part=type=>parts.find(p=>p.type===type).value;
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
-function nextCustomerId(){return String(Math.max(2500,...customers.map(c=>Number(c.id)))+1);}
+function nextCustomerId(){return CustomerCodeCore.available(typeof crmBackend!=='undefined'?crmBackend.state?.customer_code?.next??CustomerCodeCore.pointer(null,customers):CustomerCodeCore.pointer(null,customers),customers);}
 function nextProductId(){return 'P'+String(Math.max(0,...products.map(p=>Number(p.id.slice(1))))+1).padStart(4,'0');}
 function nextContractId(){return 'C'+String(Math.max(0,...contracts.map(c=>Number(c.id.slice(1))))+1).padStart(3,'0');}
 const modalTriggers=new Map();
@@ -482,7 +483,8 @@ function saveCustomer(event){
   if(!Number.isFinite(salePrice)||salePrice<=0){el('customerError').textContent='ราคาขายจริงต้องมากกว่า 0';return;}
   if(!el('customerName').value.trim()){el('customerName').setCustomValidity('กรุณากรอกชื่อ-นามสกุล');el('customerName').reportValidity();return;}
   calculateNextDue();
-  const customer=customerFormMode==='contract'?customers.find(c=>c.id===el('existingCustomer').value):{id:nextCustomerId(),name:el('customerName').value.trim(),age:el('customerAge').value===''?null:Number(el('customerAge').value),nationality:el('customerNationality').value.trim(),phone:el('customerPhone').value.trim()};
+  let requestedCode='';if(customerFormMode==='customer')try{requestedCode=CustomerCodeCore.normalize(el('customerId').value);}catch(error){el('customerError').textContent=error.message;showCustomerWizardStep(1);el('customerId').setCustomValidity(error.message);el('customerId').reportValidity();return;}
+  const customer=customerFormMode==='contract'?customers.find(c=>c.id===el('existingCustomer').value):{id:typeof crmBackend!=='undefined'&&crmBackend.authenticated?requestedCode:CustomerCodeCore.available(requestedCode,customers),name:el('customerName').value.trim(),age:el('customerAge').value===''?null:Number(el('customerAge').value),nationality:el('customerNationality').value.trim(),phone:el('customerPhone').value.trim()};
   if(!customer){el('customerError').textContent='กรุณาเลือกลูกค้า';return;}
   // Copy scalar price/cost values; never reference the live product for contract accounting.
   const contract={id:nextContractId(),customer_id:customer.id,product_id:product.id,product_name:product.name,details:el('productDetails').value,price_id:selectedPriceSnapshot.price_id,price_name_snapshot:selectedPriceSnapshot.name,base_price_snapshot:selectedPriceSnapshot.price,sale_price:salePrice,cost_snapshot:selectedPriceSnapshot.totalCost,cost_breakdown_snapshot:selectedPriceSnapshot.costBreakdown,paid:0,start_date:el('startDate').value,installment_type:el('installmentType').value,frequency:el('frequency').value,due_day:el('frequency').value==='daily'?null:Number(el(el('frequency').value==='weekly'?'weeklyDay':'monthlyDay').value),minimum_payment:Number(el('minimumPayment').value)||0,next_due_date:el('nextDueDate').value};

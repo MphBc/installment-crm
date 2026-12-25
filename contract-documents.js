@@ -80,6 +80,7 @@ function saveDocumentTemplate(event){
   if(!template){template={id:'template-'+String(Math.max(0,...documentTemplates.map(t=>Number(t.id.replace('template-',''))||0))+1),active:false,versions:[]};documentTemplates.push(template);}
   template.versions.push({...draft,version:(template.versions.at(-1)?.version||0)+1,created_at:new Date().toISOString()});
   template.active=el('documentTemplateActive').value==='on';el('documentTemplateForm').hidden=true;renderDocumentTemplates();
+  if(typeof persistBackendTemplates==='function')persistBackendTemplates();
 }
 function insertDocumentVariable(){
   const input=el('documentTemplateBody'),value=`{{${el('documentTemplateVariable').value}}}`;
@@ -93,7 +94,7 @@ function previewDocumentTemplate(){
 }
 document.addEventListener('click',event=>{
   const edit=event.target.closest('[data-template-edit]');if(edit){editDocumentTemplate(edit.dataset.templateEdit);return;}
-  const toggle=event.target.closest('[data-template-toggle]');if(toggle){const t=documentTemplates.find(t=>t.id===toggle.dataset.templateToggle);if(!t)return;const error=validateDocumentTemplate(t.versions.at(-1));if(!t.active&&error){editDocumentTemplate(t.id);el('documentTemplateError').textContent=error;return;}t.active=!t.active;renderDocumentTemplates();return;}
+  const toggle=event.target.closest('[data-template-toggle]');if(toggle){const t=documentTemplates.find(t=>t.id===toggle.dataset.templateToggle);if(!t)return;const error=validateDocumentTemplate(t.versions.at(-1));if(!t.active&&error){editDocumentTemplate(t.id);el('documentTemplateError').textContent=error;return;}t.active=!t.active;renderDocumentTemplates();if(typeof persistBackendTemplates==='function')persistBackendTemplates();return;}
   const action=event.target.closest('[data-contract-action]');if(!action)return;
   const id=action.dataset.contractId;action.focus();
   if(action.dataset.contractAction==='document')openContractDocument(id);
@@ -136,6 +137,7 @@ async function changeContractDocumentTemplate(){
   try{
     const contract=contracts.find(c=>c.id===state.contractId);if(!contract)throw Error('ไม่พบสัญญา');
     const snapshot=state.draftSnapshot||getContractDocumentSnapshot(contract,el('contractDocumentTemplate').value||'consent');
+    if(!state.draftSnapshot&&typeof persistBackendDocument==='function')await persistBackendDocument(contract.id);
     await loadDocumentAssets();if(generation!==contractDocumentGeneration||state!==contractDocumentState)return;
     const model=layoutContractDocument(snapshot);state.snapshot=snapshot;state.model=model;
     el('contractDocumentTitle').textContent=snapshot.template.name;

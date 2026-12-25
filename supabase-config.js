@@ -11,5 +11,5 @@
     if(!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key))throw Error('Only sb_publishable_ keys are allowed; secret and service_role keys are forbidden');
     return Object.freeze({enabled:true,url:parsed.origin,publishableKey:key});
   }
-  return Object.freeze({tables,resolve,sdkPath:'/vendor/supabase.js'});
+  return Object.freeze({tables,resolve,sdkPath:'vendor/supabase.js'});
 });

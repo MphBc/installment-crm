@@ -22,7 +22,7 @@
     if(client)return client;if(pending)return pending;
     emit('loading');
     pending=(async()=>{
-      const response=await boundedFetch('/api/supabase/config',{credentials:'same-origin'});
+      const response=await boundedFetch(typeof CRMApi!=='undefined'?CRMApi.endpoint('/api/supabase/config'):'/api/supabase/config',{credentials:'same-origin'});
       if(!response.ok)throw Error('Cannot load Supabase configuration');
       const config=await response.json();
       const safe=root.CRMSupabaseConfig.resolve({SUPABASE_URL:config.url,SUPABASE_PUBLISHABLE_KEY:config.publishableKey});

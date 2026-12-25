@@ -1,0 +1,15 @@
+.auth-box .auth-text-link{display:block;text-align:center;font-size:13px;color:var(--primary-text);text-underline-offset:3px;margin-top:4px}
+#backendLogin .login-password-input{position:relative}
+#backendLogin .login-password-input input{padding-right:44px}
+#backendPassword::-ms-reveal{display:none}
+#backendPasswordToggle{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:34px;min-height:34px;padding:0;background:transparent;border:0;color:var(--muted)}
+#backendRestorePanel[hidden]{display:none!important}
+#backendForgotPasswordPanel[hidden],#backendLogin>form[hidden],#forgotPasswordForm [hidden]{display:none!important}
+#forgotPasswordForm{display:grid;gap:12px;margin:0}
+#forgotPasswordForm h1,#forgotPasswordForm p{margin:0}
+#forgotPasswordForm .field{display:grid;gap:6px}
+#forgotPasswordForm input{box-sizing:border-box;width:100%;border:var(--border);padding:10px 12px}
+#forgotPasswordForm [role="alert"]{color:var(--danger-text);overflow-wrap:anywhere}
+#forgotPasswordForm [role="status"]{color:var(--text-secondary);overflow-wrap:anywhere}
+.password-page .auth-toast{padding:10px 12px;border-radius:var(--radius-sm);background:var(--success-light);color:var(--success-text);font-size:14px}
+.password-page .password-input svg{width:18px;height:18px;display:block}

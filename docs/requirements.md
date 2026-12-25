@@ -1,8 +1,26 @@
 # ฟีเจอร์และ Business Logic ปัจจุบัน
 
+Customer running codes (2026-12-25): Admin can set a nonnegative integer pointer in Settings; a new empty store starts at 0, which is a valid customer code. Existing configured values are preserved; stores with old customers but no pointer suggest max(existing)+1 until initialized. Manual codes skip occupied values without advancing the pointer; suggested codes advance only when the save commits. Exact decimal strings follow the existing 30-digit customer-ID bound. Existing customer IDs/UUIDs and contract/financial snapshots remain unchanged. No Local Storage fallback or migration is added.
+
+Login/session (2026-12-25): eye toggle, guarded loading without a Login-success toast, same-origin HttpOnly cookie restore, current-main-page restore, and transient-network tolerance. Supabase registry lifetime is seven days with 24-hour inactivity, enforced by separately reviewed SQL 11 plus backend checks, not a seven-day JWT. This supersedes earlier memory-only normal-session limitations; Invite/Reset remain separate. Requires manual staging SQL review/run; see [session guide](session-management.md).
+
+Transaction deletion confirmation (2026-12-25, automatic workflow): opening the compact modal automatically previews the original managed DELETE/replay without a reason or write. Backend classifies related transaction effects, historical interest, overdue-override relationships and contract status; uncomplicated removal requires one confirmation, complex effects require a separate final confirmation tied to the latest preview and reason. Reason remains required to commit. Loading/failed previews disable deletion; stale revisions trigger a fresh preview and explicit reconfirmation. No financial formula, schema/RPC/RLS/role, soft-delete or audit retention changes.
+
+Render startup (2026-12-23): hosting/provider configuration must be validated before touching SQLite. Supabase mode must not create a SQLite administrator or fall back after a configuration/network failure. Render requires explicit production/provider settings; financial and authentication rules are unchanged. See [deployment checklist](render-deployment.md).
+
+Forgot Password (2026-12-23): public self-service reset with neutral responses, bounded backend/UI cooldown, configured Supabase recovery redirect and the shared invite/reset page. Existing profile/RLS guards and financial logic remain unchanged. User explicitly deferred the existing memory-only Supabase reload-session limitation. See [setup, tests and limitations](forgot-password.md).
+
+User Invitation (2026-12-23): Supabase users are invited by email and set their own passwords on `set-password.html`. Password readiness is checked in the backend and restrictive RLS; roles remain profile-owned. Requires separately reviewed SQL 10 and matching Supabase redirect/password settings. See [flow and staging tests](user-invitation.md). No live emails, SQL or production deployment were performed in this task.
+
+Supabase Backend Phases 1-3 (2026-12-11): [current implementation, trust boundary, mapping, environment and staging gates](supabase-backend.md). Explicit provider selection now supports Supabase Auth and a 13-table server-only RPC adapter; SQLite remains available only when explicitly selected. Existing financial cores are unchanged. No live SQL, automatic data migration or production deployment was performed. Earlier Supabase diagnostics-only/adapter-not-implemented entries below describe historical stages, not this implementation.
+
 อัปเดต ณ 2026-12-06 (Asia/Bangkok) จาก Source Code ปัจจุบัน รวม Payment Gap และ Modern Minimal UI เอกสารนี้อธิบายพฤติกรรมปัจจุบัน ไม่ใช่รายการฟีเจอร์ที่วางแผนจะทำ
 
 ## สถานะระบบและความหมายของคำว่าใช้งานได้
+
+SQL Migration Draft 2026-12-11: ผู้ใช้ขอ5ไฟล์Copyเข้าSupabaseSQL Editorได้ จัดไว้ใน [Migration Pack](../supabase/migrations/README.md) ไม่Executeเอง อ่านActualด้วย01ก่อน 02/03อยู่ในMaintenanceและblockข้อมูลไม่พร้อม ไม่มีการลบ/เดาปรับยอดเดิม RLSไม่ถูกปิด 05เป็นoperationalrollbackที่เก็บField/Tableใหม่และปฏิเสธเมื่อมีข้อมูลเปลี่ยนหลังMigration ร่าง13ตารางใช้2ตารางเสนอจากSource ไม่อ้างว่าได้รับERD13ฉบับเต็มแล้ว
+
+Render/GitHub Pages preparation 2026-12-11: FrontendมีAPI Base URL/CORS exactorigin/Node opaque sessiontokenเฉพาะmemoryสำหรับcross-origin โดยยังตรวจCSRF/Roleเดิม ไม่มีHTTP mock/localStoragefallback ผู้ใช้เลือกSupabase แต่CRUD/AuthยังSQLite จึงblockProduction provider=supabaseจนadapterพร้อม ไม่แอบใช้SQLiteแทน ได้ContextDDLแล้วแต่ยังขาดRLS/catalogและSnapshot/Atomic mapping ดู [Render Deployment](render-deployment.md) และ [Schema Review](supabase-schema-review.md) ยังไม่Deployจริง
 
 Supabase Phase1 2026-12-11: ติดตั้งSDK/Config/Lazy Singleton/Read-only Diagnostics แยกจากSQLiteเดิม ไม่เปลี่ยนCRUD/UIหรือMigration ตรวจCSV99Fields/11Tablesที่ผู้ใช้ให้แล้ว แต่ยังไม่มีProject URL/Publishable Key/DDL/RLSจริง จึงยังไม่ยืนยันConnection/Schema/RLS โปรดดู [Integration Report](supabase-integration.md) และ SQLตรวจcatalogแบบอ่านอย่างเดียว ไม่สร้างTable/Field/Policyให้เอง
 

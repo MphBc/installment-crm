@@ -29,7 +29,7 @@ function app(){
       body:element(),activeElement:element()}
   };
   vm.createContext(context);
-  for(const filename of ['interest-core.js','payment-gap-core.js','overdue-override-core.js','interest-booking-core.js','contract-financial-core.js','transaction-display-core.js','crm.js','customer-payments.js','overdue-interest.js','transaction-summary.js','contract-financial-ui.js']){
+  for(const filename of ['interest-core.js','payment-gap-core.js','overdue-override-core.js','interest-booking-core.js','contract-financial-core.js','transaction-display-core.js','customer-code-core.js','crm.js','customer-payments.js','overdue-interest.js','transaction-summary.js','contract-financial-ui.js']){
     vm.runInContext(fs.readFileSync(path.join(__dirname,'..',filename),'utf8'),context,{filename});
   }
   vm.runInContext(`
@@ -919,11 +919,11 @@ test('compact canvas limits to the latest 15 full-ledger balances with single-li
   for(const canvas of result){assert.equal(canvas.width,1080);assert.ok(canvas.height<=6000);assert.ok(canvas.drawn.every(t=>t.text!=='หมายเหตุ'&&!t.text.includes('PRIVATE')));assert.ok(canvas.drawn.some(t=>t.text==='ยอดเหลือ'));assert.ok(canvas.drawn.every(t=>t.text!=='สรุปรายการผ่อนชำระ'));}
   const markers=result.flatMap(canvas=>canvas.drawn.filter(t=>/^M\d{4}$/.test(t.text)).map(t=>t.text));
   assert.equal(markers.length,15);assert.equal(new Set(markers).size,15);assert.equal(markers[0],'M0235');assert.equal(markers.at(-1),'M0249');
-  assert.ok(result[0].drawn.some(t=>t.text==='10'&&t.align==='right'));
+  assert.ok(result[0].drawn.some(t=>t.text==='10'&&t.align==='center'));
   assert.ok(result[0].drawn.some(t=>t.text==='M0235'&&t.align==='center'&&t.x===930));
-  assert.ok(result[0].drawn.some(t=>t.text==='12'&&t.align==='right'&&t.x===570));
+  assert.ok(result[0].drawn.some(t=>t.text==='12'&&t.align==='center'&&t.x===490));
   assert.match(data.rows[0].note,/PRIVATE235/);
-  const dates=result[0].drawn.filter(t=>t.text==='01/12/2026 10:00');assert.equal(dates.length,15);assert.equal(dates[0].y,result[0].drawn.find(t=>t.text==='12'&&t.x===570).y);
+  const dates=result[0].drawn.filter(t=>t.text==='01/12/2026 10:00');assert.equal(dates.length,15);assert.equal(dates[0].y,result[0].drawn.find(t=>t.text==='12'&&t.x===490).y);
   assert.ok(result[0].drawn.some(t=>t.text.startsWith('ชื่อ นามสกุล')&&t.align==='center'));
 });
 
@@ -955,7 +955,7 @@ test('recorded receivables render the eight-row reference without treating displ
  assert.equal(a.run('JSON.stringify(transactions)'),before);assert.equal(data.rows.length,4);
  const drawn=[],fills=[];a.context.document.createElement=()=>{const ctx={measureText:s=>({width:Array.from(String(s)).length*10}),fillRect(x,y,w,h){fills.push({x,y,w,h,color:this.fillStyle});},strokeRect(){},fillText(text,x,y){drawn.push({text,x,y,font:this.font,align:this.textAlign});}};return {getContext:()=>ctx};};
  a.context.transactionSummaryCanvases(data);
- const overdue=drawn.find(t=>t.text==='ขาดส่ง 3 วัน');assert.ok(overdue.font.startsWith('600 '));assert.equal(fills.filter(r=>r.color==='#fff0f0').length,8);assert.ok(drawn.some(t=>t.text==='หจก'&&t.align==='center'));assert.ok(drawn.some(t=>t.text==='-200'&&t.align==='right'));
+ const overdue=drawn.find(t=>t.text==='ขาดส่ง 3 วัน');assert.ok(overdue.font.startsWith('600 '));assert.equal(fills.filter(r=>r.color==='#fff0f0').length,8);assert.ok(drawn.some(t=>t.text==='หจก'&&t.align==='center'));assert.ok(drawn.some(t=>t.text==='-200'&&t.align==='center'));
 });
 
 test('summary limit counts whole overdue/interest/payment groups after full balance replay',()=>{

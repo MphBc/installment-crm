@@ -104,7 +104,7 @@ function transactionSummaryCanvases(data){
         ctx.fillStyle=header?'#eeeeef':kind==='overdue'?'#fff0f0':index===0?'#f4f4f5':'#fff';ctx.fillRect(x,y,columnWidths[index],rowHeight);
         ctx.strokeStyle='#a1a1aa';ctx.lineWidth=1;ctx.strokeRect(x,y,columnWidths[index],rowHeight);
         ctx.fillStyle='#18181b';ctx.font=(header||kind==='overdue'&&index===0?'600 ':'')+`${fontSize}px system-ui, sans-serif`;
-        ctx.textAlign=header||index===3?'center':index===1||index===2?'right':'left';
+        ctx.textAlign=header||index===3?'center':index===1||index===2?'center':'left';
         ctx.textBaseline='middle';
         const textX=ctx.textAlign==='center'?x+columnWidths[index]/2:ctx.textAlign==='right'?x+columnWidths[index]-10:x+10;
         const firstLineY=y+(rowHeight-lines.length*cellLineHeight)/2+cellLineHeight/2;
