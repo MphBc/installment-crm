@@ -5,6 +5,8 @@ const Auth=require('./auth.js'),F=require('./finance.js');
 const root=path.resolve(__dirname,'..'),today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Bangkok'}).format(new Date());
 const Policies=require('./policies.js');
 const SupabaseConfig=require('../supabase-config.js');
+const SessionCookie=require('./session-cookie.js');
+const CustomerCodes=require('./customer-codes.js');
 const publicFiles=new Set(['index.html','ui-theme.css','crm.js','customer-payments.js','overdue-interest.js','transaction-summary.js','customer-wizard.js','contract-documents.js','interest-core.js','payment-gap-core.js','backend-client.js']);
 publicFiles.add('policy-settings-core.js');publicFiles.add('interest-settings.js');
 publicFiles.add('interest-card-core.js');publicFiles.add('editable-interest.js');
@@ -17,6 +19,7 @@ publicFiles.add('supabase-config.js');publicFiles.add('supabase-client.js');
 publicFiles.add('frontend-config.js');publicFiles.add('api-config.js');
 publicFiles.add('set-password.html');publicFiles.add('set-password.js');publicFiles.add('set-password.css');
 publicFiles.add('forgot-password.html');publicFiles.add('forgot-password.js');publicFiles.add('auth-flow.css');
+publicFiles.add('customer-code-core.js');
 function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>new Date().toISOString(),supabaseEnv=process.env,allowedOrigins=[],storageProvider='sqlite',supabaseRuntime=null}={}){
   const supabaseConfig=SupabaseConfig.resolve(supabaseEnv);
   const permittedOrigins=new Set(allowedOrigins.map(value=>require('./deployment-config.js').parseOrigin(value,'allowedOrigins')));
@@ -30,7 +33,7 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
     res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(value));
   };
   function requirePermission(actor,permission){const current=store.getUser(actor?.id||'');if(!current||!Auth.has({...actor,...current},permission))F.fail('ไม่มีสิทธิ์ดำเนินการนี้',403);}
-  function publicState(actor){const state=store.state(),current=store.getUser(actor?.id||'');if(current&&Auth.has({...actor,...current},'financials'))return state;const fields=['cost_snapshot','cost_breakdown_snapshot','purchasePrice','shippingCost','otherCost','supplierDiscount','totalCost','expectedProfit'];for(const c of state.contracts)for(const key of fields)delete c[key];for(const p of state.products){for(const key of fields)delete p[key];for(const price of p.prices||[])for(const key of fields)delete price[key];}return state;}
+  function publicState(actor){const state=store.state(),current=store.getUser(actor?.id||'');state.customer_code=CustomerCodes.configuration(store,state);if(current&&Auth.has({...actor,...current},'financials'))return state;const fields=['cost_snapshot','cost_breakdown_snapshot','purchasePrice','shippingCost','otherCost','supplierDiscount','totalCost','expectedProfit'];for(const c of state.contracts)for(const key of fields)delete c[key];for(const p of state.products){for(const key of fields)delete p[key];for(const price of p.prices||[])for(const key of fields)delete price[key];}return state;}
   const sessionCookie=req=>(req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith('crm_session='))?.slice(12);
   const sessionToken=req=>/^Bearer [a-f0-9]{64}$/.test(req.headers.authorization||'')?req.headers.authorization.slice(7):sessionCookie(req);
   function session(req){
@@ -71,12 +74,23 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
     const row={id:adjustmentId,transaction_id:adjustmentId,contract_id:contract.id,customer_id:contract.customer_id,transaction_type:'interest_adjustment',transaction_date:today(),transaction_time:new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Bangkok',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()),amount:Math.abs(difference.difference_cents)/100,interest_amount:0,interest_delta_cents:difference.difference_cents,source_transaction_id:sourceTransactionId,adjustment_before_cents:difference.before_cents,adjustment_after_cents:difference.after_cents,interest_credit_cents:difference.credit_cents,note:String(input.adjustment_reason).trim(),actor_id:actor.id,actor_name:actor.username,created_at:clock()};
     state.transactions.push(row);return row;
   }
-  function reviewManagement(state,contract,before,input,sourceId){
+  function validateDeletePreview(input,method){
+    if(input.preview_only!==undefined&&typeof input.preview_only!=='boolean')F.fail('preview_only must be a boolean');
+    if(input.preview_only===true&&(method!=='DELETE'||input.delete_flow!=='automatic'||input.manage_independently!==true))F.fail('Preview requires the automatic managed deletion workflow');
+  }
+  function reviewManagement(state,contract,before,input,sourceId,options={}){
+    const automatic=options.automaticDelete&&input.delete_flow==='automatic';
     const clean=F.copy(input);for(const key of ['confirm_effects','effects_token'])delete clean[key];
-    const token=Auth.hash(JSON.stringify({revision:state.revision,sourceId,before,input:clean})),after=state.transactions,prior=new Map(before.map(t=>[t.id,t])),allocations=after.filter(t=>t.transaction_type==='payment'&&prior.has(t.id)&&(t.principal_amount!==prior.get(t.id).principal_amount||t.interest_amount!==prior.get(t.id).interest_amount)).map(t=>({id:t.id,cash:t.amount,before_principal:F.Core.principalCents(prior.get(t.id))/100,after_principal:F.Core.principalCents(t)/100,before_interest:prior.get(t.id).interest_amount||0,after_interest:t.interest_amount||0}));
+    if(automatic)for(const key of ['preview_only','revision_reason','adjustment_reason','final_confirmation_token'])delete clean[key];
+    const token=Auth.hash(JSON.stringify({revision:state.revision,sourceId,before,input:clean,...(automatic?{actor:options.actorId,target:options.recordId||null,asOf:today()}: {})})),after=state.transactions,prior=new Map(before.map(t=>[t.id,t])),allocations=after.filter(t=>t.contract_id===contract.id&&t.transaction_type==='payment'&&prior.has(t.id)&&(t.principal_amount!==prior.get(t.id).principal_amount||t.interest_amount!==prior.get(t.id).interest_amount)).map(t=>({id:t.id,cash:t.amount,before_principal:F.Core.principalCents(prior.get(t.id))/100,after_principal:F.Core.principalCents(t)/100,before_interest:prior.get(t.id).interest_amount||0,after_interest:t.interest_amount||0}));
     const balance=list=>(F.remaining(contract,list)+F.account(contract,list,'9999-12-31').outstanding_cents)/100;
-    const review={before_balance:balance(before),after_balance:balance(after),allocations,review_token:token};
-    if(input.confirm_effects!==true||input.effects_token!==token)F.fail('กรุณาตรวจผลกระทบและยืนยันก่อนบันทึก',409,{code:'EFFECTS_REVIEW_REQUIRED',adjustment:review});return review;
+    const review={before_balance:balance(before),after_balance:balance(after),allocations,review_token:token,...(automatic?require('./deletion-review.js').inspect(contract,before,after,{sourceId,recordId:options.recordId,asOf:today(),overrides:state.overdue_overrides}):{})};
+    if(input.preview_only===true||input.confirm_effects!==true||input.effects_token!==token)F.fail('กรุณาตรวจผลกระทบและยืนยันก่อนบันทึก',409,{code:'EFFECTS_REVIEW_REQUIRED',adjustment:review});
+    if(automatic&&review.requires_extra_confirmation){
+      const finalToken=Auth.hash(JSON.stringify({review:token,reason:input.revision_reason,phase:'final-delete'}));
+      if(input.final_confirmation_token!==finalToken)F.fail('กรุณายืนยันผลกระทบล่าสุดก่อนลบ',409,{code:'DELETE_FINAL_CONFIRMATION_REQUIRED',adjustment:{...review,final_confirmation_token:finalToken}});
+    }
+    return review;
   }
   function auditManaged(before,after,actor,reason){for(const old of before){const next=after.find(t=>t.id===old.id)||null;if(JSON.stringify(old)!==JSON.stringify(next)){store.addRevision(old.id,old,next,reason,actor.id,clock());store.audit('transaction.reallocate',old.id,old,next,actor,clock());}}}
   async function handler(req,res){
@@ -114,7 +128,7 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
           if(attempt.count>=8&&attempt.until>Date.now())F.fail('เข้าสู่ระบบไม่สำเร็จหลายครั้ง กรุณารอ 15 นาที',429);
           if(provider){
             if(authInFlight>=2)F.fail('กำลังตรวจสอบบัญชี กรุณาลองใหม่',429);authInFlight++;
-            try{const login=await provider.auth.login(input.username,input.password);loginAttempts.delete(key);return await provider.run(login.actor,req,()=>json(res,200,{user:Auth.publicUser(login.actor),...login.credentials,capabilities:F.capabilities,state:publicState(login.actor)}));}
+            try{const login=await provider.auth.login(input.username,input.password);loginAttempts.delete(key);const credentials={...login.credentials};if(!crossOrigin){SessionCookie.set(res,credentials.refreshToken,expectedOrigin);delete credentials.refreshToken;credentials.cookieSession=true;}return await provider.run(login.actor,req,()=>json(res,200,{user:Auth.publicUser(login.actor),...credentials,capabilities:F.capabilities,state:publicState(login.actor)}));}
             catch(error){loginAttempts.set(key,{count:attempt.until>Date.now()?attempt.count+1:1,until:Date.now()+900000});throw error;}
             finally{authInFlight--;}
           }
@@ -126,7 +140,14 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
           res.setHeader('Set-Cookie',`crm_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${expectedOrigin.startsWith('https:')?'; Secure':''}`);
           store.audit('login',user.id,null,{username:user.username},user,clock());return json(res,200,{user:Auth.publicUser(user),csrf,...(crossOrigin?{accessToken:token}:{}),capabilities:F.capabilities,state:publicState(user)});
         }
-        if(provider&&url.pathname==='/api/refresh'&&method==='POST'){const input=await body(req,16384),login=await provider.auth.login('',input.refreshToken,{refresh:true});return json(res,200,{user:Auth.publicUser(login.actor),...login.credentials,capabilities:F.capabilities});}
+        if(provider&&((url.pathname==='/api/refresh'&&method==='POST')||(url.pathname==='/api/session'&&method==='GET'&&!req.headers.authorization&&SessionCookie.read(req)))){
+          const input=method==='POST'?await body(req,16384):{},cookieToken=!crossOrigin&&SessionCookie.read(req),refreshToken=cookieToken||input.refreshToken;if(!refreshToken)F.fail('กรุณาเข้าสู่ระบบใหม่',401);
+          try{const login=await provider.auth.login('',refreshToken,{refresh:true}),credentials={...login.credentials};
+            if(cookieToken){SessionCookie.set(res,credentials.refreshToken,expectedOrigin);delete credentials.refreshToken;credentials.cookieSession=true;}
+            if(method==='GET'){await provider.auth.verify(login.actor.accessToken);return await provider.run(login.actor,req,()=>json(res,200,{user:Auth.publicUser(login.actor),...credentials,capabilities:F.capabilities,state:publicState(login.actor)}));}
+            return json(res,200,{user:Auth.publicUser(login.actor),...credentials,capabilities:F.capabilities});
+          }catch(error){if(cookieToken&&(error.status===401||error.code==='ACCOUNT_DISABLED'))SessionCookie.set(res,null,expectedOrigin);throw error;}
+        }
         if(provider&&!provider.context()){const token=(req.headers.authorization||'').match(/^Bearer (\S+)$/)?.[1],verified=await provider.auth.verify(token);return await provider.run(verified,req,()=>handler(req,res));}
         const actor=provider?provider.context().actor:session(req);if(!actor)F.fail('กรุณาเข้าสู่ระบบ',401);
         if(method==='GET'&&url.pathname==='/api/session'){
@@ -134,7 +155,7 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
           return json(res,200,{user:Auth.publicUser(actor),csrf,capabilities:F.capabilities,state:publicState(actor)});
         }
         if(method!=='GET'&&Auth.hash(String(req.headers['x-csrf-token']||''))!==actor.csrf_hash)F.fail('CSRF Token ไม่ถูกต้อง',403);
-        if(url.pathname==='/api/logout'&&method==='POST'){if(provider){await provider.auth.logout(actor);return json(res,200,{ok:true});}store.db.prepare('DELETE FROM sessions WHERE token_hash=?').run(actor.token_hash);res.setHeader('Set-Cookie','crm_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return json(res,200,{ok:true});}
+        if(url.pathname==='/api/logout'&&method==='POST'){if(provider){await provider.auth.logout(actor);SessionCookie.set(res,null,expectedOrigin);return json(res,200,{ok:true});}store.db.prepare('DELETE FROM sessions WHERE token_hash=?').run(actor.token_hash);res.setHeader('Set-Cookie','crm_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return json(res,200,{ok:true});}
         if(url.pathname==='/api/state'&&method==='GET')return json(res,200,{state:publicState(actor),user:Auth.publicUser(actor),capabilities:F.capabilities});
         if(provider&&url.pathname==='/api/document-templates'&&method==='POST'){
           requirePermission(actor,'catalog');const input=await body(req);return json(res,200,mutate(actor,req,input,state=>{
@@ -145,9 +166,15 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
             store.writeState({...state,document_templates:input.templates});store.audit('templates.update','templates',state.document_templates,input.templates,actor,clock());return {ok:true};
           }));
         }
-        if(provider&&url.pathname==='/api/settings'&&method==='GET'){requirePermission(actor,'catalog');return json(res,200,{settings:store.getSetting('public_settings',{})});}
-        if(provider&&url.pathname==='/api/settings'&&method==='POST'){
+        if(url.pathname==='/api/settings'&&method==='GET'){requirePermission(actor,'catalog');return json(res,200,{settings:store.getSetting('public_settings',{}),customer_code:CustomerCodes.configuration(store,store.state())});}
+        if(url.pathname==='/api/settings'&&method==='POST'){
           requirePermission(actor,'catalog');const input=await body(req);return json(res,200,mutate(actor,req,input,state=>{
+            if(Object.hasOwn(input,'customer_code_next')){
+              if(actor.role!=='admin')F.fail('เฉพาะ Admin เท่านั้นที่ตั้งรหัสลูกค้าได้',403);
+              if(input.expected_revision!==state.revision)F.fail('ข้อมูลถูกแก้ไข กรุณาโหลดใหม่',409,{code:'STALE_STATE'});
+              const value=CustomerCodes.Code.normalize(input.customer_code_next),before=store.getSetting(CustomerCodes.Code.key,null);
+              store.setSetting(CustomerCodes.Code.key,value);store.setSetting('revision',state.revision+1);store.audit('customer_code.update','customer_code',before,value,actor,clock());return {ok:true};
+            }
             if(!input.settings||typeof input.settings!=='object'||Array.isArray(input.settings)||Object.keys(input.settings).some(k=>!/^app\.[a-zA-Z0-9_.-]{1,80}$/.test(k)))F.fail('ใช้เฉพาะ Settings ที่ขึ้นต้น app. ไม่ใช่ Financial Policy');
             const before=store.getSetting('public_settings',{});store.setSetting('public_settings',input.settings);store.setSetting('revision',state.revision+1);store.audit('settings.update','settings',before,input.settings,actor,clock());return {ok:true};
           }));
@@ -211,6 +238,8 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
         if(url.pathname==='/api/catalog'&&method==='POST'){
           const input=await body(req,20*1024*1024);return json(res,200,mutate(actor,req,input,state=>{
             if(input.revision!==state.revision)F.fail('ข้อมูลถูกแก้ไขจากหน้าต่างอื่น กรุณาโหลดข้อมูลล่าสุด',409,{code:'STALE_STATE'});
+            if(input.customer_code_request)requirePermission(actor,'payments');
+            const allocated=CustomerCodes.allocate(store,state,input,actor,clock());
             const after={...state,transactions:F.copy(state.transactions)},before=F.copy(state.transactions),createdDiscounts=[];
             if(input.products){requirePermission(actor,'catalog');after.products=input.products;}
             if(input.payment_methods){requirePermission(actor,'payments');for(const [key,label] of Object.entries(input.payment_methods))if(!/^[a-zA-Z0-9_-]{1,80}$/.test(key)||typeof label!=='string'||!label.trim()||label.length>100)F.fail('ช่องทางชำระไม่ถูกต้อง');after.payment_methods=input.payment_methods;}
@@ -239,7 +268,7 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
             store.writeState(after);
             for(const row of createdDiscounts){store.audit('transaction.create',row.id,null,row,actor,clock());store.assessment(after.contracts.find(c=>c.id===row.contract_id),after.transactions,today(),row.id,actor,clock());}
             for(const c of after.contracts){const old=state.contracts.find(row=>row.id===c.id);if(JSON.stringify(old)!==JSON.stringify(c))store.audit(old?'contract.update':'contract.create',c.id,old||null,c,actor,clock());}
-            store.audit('catalog.update','business',{revision:state.revision},{revision:state.revision+1},actor,clock());return {ok:true};
+            store.audit('catalog.update','business',{revision:state.revision},{revision:state.revision+1},actor,clock());return {ok:true,...(allocated!==null?{customer_code:allocated}:{})};
           }));
         }
         if(url.pathname==='/api/policies'&&method==='POST'){
@@ -304,24 +333,29 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
         const interestMatch=url.pathname.match(/^\/api\/transactions\/([^/]+)\/interest\/([^/]+)$/);
         if(interestMatch&&['PATCH','DELETE'].includes(method)){
           const input=await body(req);requirePermission(actor,method==='DELETE'?'delete':'edit');
+          validateDeletePreview(input,method);
           return json(res,200,mutate(actor,req,input,state=>{
             if(input.expected_revision!==state.revision)F.fail('ข้อมูลเปลี่ยนแปลงแล้ว กรุณาโหลดใหม่',409,{code:'STALE_STATE'});
             const sourceId=decodeURIComponent(interestMatch[1]),recordId=decodeURIComponent(interestMatch[2]),source=state.transactions.find(t=>t.id===sourceId),contract=state.contracts.find(c=>c.id===source?.contract_id);if(!contract)F.fail('ไม่พบสัญญา',404);
             if(method==='PATCH'&&F.Core.cents(input.amount)>0)requirePermission(actor,'policy');
-            const before=F.copy(state.transactions),M=require('./transaction-management.js'),result=M.mutateInterest({contract,transactions:state.transactions,sourceId,recordId,input,method,actor,now:clock()});
+            const before=F.copy(state.transactions),M=require('./transaction-management.js'),preview=method==='DELETE'&&input.delete_flow==='automatic'&&input.preview_only===true;
+            const result=M.mutateInterest({contract,transactions:state.transactions,sourceId,recordId,input:preview?{...input,revision_reason:'Automatic deletion impact preview'}:input,method,actor,now:clock()});
             if(contract.legal_interest_terms)state.transactions=F.attachPrincipalAllocations(contract,state.transactions);F.validateBusinessState(state);F.replay(contract,state.transactions);
-            const review=reviewManagement(state,contract,before,input,sourceId);store.writeState(state);auditManaged(before,state.transactions,actor,String(input.revision_reason));store.audit(method==='DELETE'||!result.after?'interest.void':'interest.edit',recordId,result.before,result.after,actor,clock());store.assessment(contract,state.transactions,today(),sourceId,actor,clock());return {transaction:state.transactions.find(t=>t.id===sourceId),review};
+            const review=reviewManagement(state,contract,before,input,sourceId,{automaticDelete:method==='DELETE',recordId,actorId:actor.id});store.writeState(state);auditManaged(before,state.transactions,actor,String(input.revision_reason));store.audit(method==='DELETE'||!result.after?'interest.void':'interest.edit',recordId,result.before,result.after,actor,clock());store.assessment(contract,state.transactions,today(),sourceId,actor,clock());return {transaction:state.transactions.find(t=>t.id===sourceId),review};
           }));
         }
         const txMatch=url.pathname.match(/^\/api\/transactions(?:\/([^/]+))?$/);
         if(txMatch&&['POST','PATCH','DELETE'].includes(method)){
           const input=await body(req);requirePermission(actor,method==='PATCH'?'edit':method==='DELETE'?'delete':input.transaction_type==='interest_waiver'?'waiver':input.transaction_type==='discount'?'discount':'payments');
+          validateDeletePreview(input,method);
           return json(res,200,mutate(actor,req,input,state=>{
             const original=txMatch[1]?state.transactions.find(t=>t.id===decodeURIComponent(txMatch[1])):null;
             if(method!=='POST'&&!original)F.fail('ไม่พบรายการ',404);if(original?.transaction_type==='interest_adjustment')F.fail('รายการปรับดอกเบี้ยแก้หรือลบไม่ได้ ใช้รายการชดเชยที่ตรวจสอบแล้ว');
             if(method==='POST'&&txMatch[1])F.fail('เส้นทางไม่ถูกต้อง',404);
             const contract=state.contracts.find(c=>c.id===(original?.contract_id||input.contract_id));if(!contract)F.fail('ไม่พบสัญญา',404);
-            if(original&&!String(input.revision_reason||input.adjustment_reason||'').trim())F.fail('กรุณาระบุเหตุผลแก้ไขหรือลบ');
+            const preview=method==='DELETE'&&input.delete_flow==='automatic'&&input.preview_only===true;
+            if(method==='DELETE'&&input.delete_flow==='automatic'&&!preview&&(typeof input.revision_reason!=='string'||!input.revision_reason.trim()||input.revision_reason.length>1000))F.fail('กรุณาระบุเหตุผลการลบไม่เกิน 1,000 ตัวอักษร');
+            if(original&&!preview&&!String(input.revision_reason||input.adjustment_reason||'').trim())F.fail('กรุณาระบุเหตุผลแก้ไขหรือลบ');
             const before=F.copy(state.transactions),id=original?.id||store.newTransactionId();let row=null;
             if(input.manage_independently&&input.expected_revision!==state.revision)F.fail('ข้อมูลเปลี่ยนแปลงแล้ว กรุณาโหลดใหม่',409,{code:'STALE_STATE'});
             if(input.manage_independently&&original&&method==='PATCH'){
@@ -335,7 +369,8 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
             if(contract.legal_interest_terms)state.transactions=F.attachPrincipalAllocations(contract,state.transactions);
             F.validateBusinessState(state);F.replay(contract,state.transactions);
             if(row)row=state.transactions.find(t=>t.id===id);
-            const added=input.manage_independently?(reviewManagement(state,contract,before,input,id),null):adjustment(state,contract,before,{...input,transaction_date:original?.transaction_date||input.transaction_date},actor,id);
+            if(input.delete_flow==='automatic'&&method==='DELETE'&&input.manage_independently!==true)F.fail('Automatic deletion requires the managed review workflow');
+            const added=input.manage_independently?(reviewManagement(state,contract,before,input,id,{automaticDelete:method==='DELETE',actorId:actor.id}),null):adjustment(state,contract,before,{...input,transaction_date:original?.transaction_date||input.transaction_date},actor,id);
             store.writeState(state);
             if(input.manage_independently)auditManaged(before,state.transactions,actor,String(input.revision_reason));
             if(original&&!input.manage_independently)store.addRevision(original.id,original,row,String(input.revision_reason||input.adjustment_reason),actor.id,clock());

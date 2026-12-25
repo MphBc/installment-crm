@@ -4,9 +4,10 @@ const dataDirectory=path.resolve(process.env.CRM_DATA_DIR||path.join(__dirname,'
 const {acquireServerLock}=require('./server/runtime-lock.js');
 async function main(){
   const command=process.argv[2]||'start';
-  if(process.env.CRM_STORAGE_PROVIDER==='supabase'){
+  // Validate hosting/provider configuration before touching the SQLite directory.
+  const deployment=['backup','restore'].includes(command)?null:require('./server/deployment-config.js').resolve();
+  if((deployment?.provider||process.env.CRM_STORAGE_PROVIDER)==='supabase'){
     if(command!=='start')throw Error('Supabase mode supports start only. Use Supabase Auth for administrators; SQLite maintenance remains offline and explicit.');
-    const deployment=require('./server/deployment-config.js').resolve();
     const app=createApplication({origin:deployment.origin,allowedOrigins:deployment.allowedOrigins,storageProvider:'supabase'});
     try{await app.ready();}catch(error){await app.close();throw error;}
     let stopping=false;const stop=async()=>{if(stopping)return;stopping=true;await app.close();};
@@ -32,7 +33,7 @@ async function main(){
     for(const suffix of ['-wal','-shm'])if(fs.existsSync(filename+suffix))fs.renameSync(filename+suffix,archive+suffix);
     fs.renameSync(temporary,filename);console.log('Restore สำเร็จ เก็บฐานข้อมูลเดิมเป็น .before-restore-* แล้ว');return;
   }
-  const deployment=require('./server/deployment-config.js').resolve(),{port,origin}=deployment;
+  const {port,origin}=deployment;
   if(!Number.isSafeInteger(port)||port<1||port>65535)throw Error('PORT ต้องอยู่ระหว่าง 1–65535');
   if(!['http:','https:'].includes(new URL(origin).protocol))throw Error('CRM_APP_ORIGIN ไม่ถูกต้อง');
   if(new URL(origin).protocol==='http:'&&!['127.0.0.1','localhost','[::1]'].includes(new URL(origin).hostname))throw Error('การใช้งานผ่านเครือข่ายต้องใช้ HTTPS');

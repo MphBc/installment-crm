@@ -443,6 +443,9 @@ function openEditTransaction(id){
   openModal('paymentModal');updatePaymentOverdue();el('paymentAmount').focus();
 }
 function requestDeleteTransaction(id){
+  el('deleteTransactionSummary').hidden=true;el('deleteTransactionMessage').hidden=false;
+  el('deleteTransactionModal').setAttribute('aria-describedby','deleteTransactionMessage');
+  el('deleteTransactionRetry').hidden=true;const deleteButton=el('deleteTransactionModal').querySelector('.btn-danger');if(deleteButton)deleteButton.disabled=false;
   if(typeof crmBackend!=='undefined'&&crmBackend.authenticated){backendDeleteKey=null;backendDeleteReview=false;el('deleteTransactionReasonField').hidden=false;el('deleteTransactionReason').value='';el('deleteTransactionAdjustment').textContent='';}
   const transaction=transactions.find(t=>t.id===id);if(!transaction)return;
   pendingDeleteTransactionId=id;

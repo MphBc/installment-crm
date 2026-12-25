@@ -17,7 +17,7 @@ function remote(){
  const serverClient={auth:{admin:{signOut:async()=>ok({}),createUser:async()=>ok({user:{id:crypto.randomUUID()}}),updateUserById:async()=>ok({})}},from(table){return {select(){return this;},eq(field,value){this.field=field;this.value=value;return this;},async maybeSingle(){if(failRead)return bad('NETWORK');if(table==='profiles')return ok(tables.profiles.find(r=>r[this.field]===this.value)||null);if(table==='app_settings')return ok(sessions.has(this.value)?{value:sessions.get(this.value)}:null);throw Error('Unexpected table read');}};},async rpc(name,p){
   if(name==='crm_backend_health')return ok({version:1});
   if(name==='crm_backend_password_state')return ok({ready:true,completed:false});
-  if(name==='crm_backend_session'){const key='crm.internal/session/'+p.p_session,prior=sessions.get(key);if(prior?.revoked)return bad('42501');if(p.p_action==='refresh'&&!prior)return bad('42501');sessions.set(key,{user_id:p.p_actor,expires_at:p.p_expires_at,revoked:p.p_action==='revoke'});return ok({ok:true});}
+  if(name==='crm_backend_session'){const key='crm.internal/session/'+p.p_session,prior=sessions.get(key);if(prior?.revoked)return bad('42501');if(p.p_action!=='register'&&!prior)return bad('42501');const next={user_id:p.p_actor,expires_at:new Date(Date.parse(clock())+86400000).toISOString(),started_at:prior?.started_at||clock(),last_activity_at:p.p_action==='touch'?clock():prior?.last_activity_at||clock(),revoked:p.p_action==='revoke',policy_version:2};if(['register','touch','revoke'].includes(p.p_action))sessions.set(key,next);return ok({ok:true,policy_version:2});}
   if(name==='crm_backend_profile')return ok({ok:true});
   if(name==='crm_backend_snapshot'){if(failRead)return bad('NETWORK');return ok({tables,request:requests.get(p.p_actor+'/'+p.p_request_key)||null});}
   if(name!=='crm_backend_commit')throw Error('Unexpected RPC '+name);
@@ -35,10 +35,10 @@ function remote(){
  }};
  return {clients:{publicClient,serverClient},get tables(){return tables;},get commits(){return commits;},profile,set failCommit(v){failCommit=v;},set failRead(v){failRead=v;},async seed(){const base=M.decode({tables}),store=new RequestStore(base,{id:actorId},clock);store.data=seed();const changes=M.encode(store,{actor:{id:actorId},key:crypto.randomUUID(),now:clock()});for(const [t,rows] of Object.entries(changes.rows))if(rows.length)tables[t]=copy(rows);tables.app_settings=[{key:'crm.internal/runtime',value:{revision:0,aux:store.aux}}];}};
 }
-async function setup(){const db=remote();await db.seed();const runtime=new SupabaseRuntime(env,{clients:db.clients,clock}),app=createApplication({storageProvider:'supabase',supabaseRuntime:runtime,supabaseEnv:env,clock,allowedOrigins:['https://mphbc.github.io']});await new Promise(r=>app.server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+app.server.address().port;app.setOrigin(origin);let credentials={};
- async function req(path,method='GET',body,key=crypto.randomUUID()){const r=await fetch(origin+path,{method,headers:{Origin:'https://mphbc.github.io',...(credentials.accessToken?{Authorization:'Bearer '+credentials.accessToken,'X-CSRF-Token':credentials.csrf}:{}),'Content-Type':'application/json','Idempotency-Key':key},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,...await r.json()};}
+async function setup({sameOrigin=false}={}){const db=remote();await db.seed();const runtime=new SupabaseRuntime(env,{clients:db.clients,clock}),app=createApplication({storageProvider:'supabase',supabaseRuntime:runtime,supabaseEnv:env,clock,allowedOrigins:['https://mphbc.github.io']});await new Promise(r=>app.server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+app.server.address().port;app.setOrigin(origin);let credentials={},cookie='';
+ async function req(path,method='GET',body,key=crypto.randomUUID()){const r=await fetch(origin+path,{method,headers:{Origin:sameOrigin?origin:'https://mphbc.github.io',...(cookie?{Cookie:cookie}:{}),...(credentials.accessToken?{Authorization:'Bearer '+credentials.accessToken,'X-CSRF-Token':credentials.csrf}:{}),'Content-Type':'application/json','Idempotency-Key':key},...(body===undefined?{}:{body:JSON.stringify(body)})});const setCookie=r.headers.get('set-cookie');if(setCookie)cookie=setCookie.split(';')[0];return {status:r.status,setCookie,...await r.json()};}
  const login=await req('/api/login','POST',{username:'admin@example.test',password:'test-password'});assert.equal(login.status,200,JSON.stringify(login));credentials=login;
- return {db,runtime,app,req,get credentials(){return credentials;},async refresh(){credentials=await req('/api/refresh','POST',{refreshToken:credentials.refreshToken});return credentials;},close:()=>app.close()};
+ return {db,runtime,app,req,get credentials(){return credentials;},dropAccess(){credentials={};},async refresh(){credentials=await req('/api/refresh','POST',{refreshToken:credentials.refreshToken});return credentials;},close:()=>app.close()};
 }
 const payment=(extra={})=>({contract_id:'C1',transaction_type:'payment',principal_amount:500,interest_amount:0,transaction_date:'2026-01-06',transaction_time:'10:00',payment_method:'cash',...extra});
 const card=(extra={})=>{const p=payment({received_amount:500,proposed_interest_amount:246.25,require_interest_confirmation:true,interest_card:{adjusted_days:1,rate:1.25,base_amount:19700,manual_amount:false,reason:'',receivable_confirmed:true,allocation_order:'interest_first'},...extra});delete p.principal_amount;delete p.interest_amount;return p;};
@@ -47,6 +47,37 @@ async function reviewed(a,path,method,input){const review=await a.req(path,metho
 test('Supabase startup requires server credentials and reviewed RPC acknowledgement; no SQLite fallback',()=>{
  assert.throws(()=>new SupabaseRuntime(env),/SECRET_KEY/);
  assert.throws(()=>new SupabaseRuntime({...env,NODE_ENV:'production'},{clients:remote().clients}),/Review/);
+});
+
+test('Supabase persists configurable customer codes with existing UUIDs and rolls back allocation on commit failure',async()=>{
+ const a=await setup();try{
+  const initial=(await a.req('/api/state')).state;assert.equal(initial.customer_code.next,'2502');const oldId=a.db.tables.customers[0].id;
+  const settings=await a.req('/api/settings','POST',{customer_code_next:'0',expected_revision:initial.revision});assert.equal(settings.status,200);
+  const make=(state,id,mode)=>({revision:state.revision,customers:[...state.customers,{id,name:'Additional member'}],contracts:state.contracts,customer_code_request:{mode,customer_index:state.customers.length}});
+  const saved=await a.req('/api/catalog','POST',make(settings.state,'0','suggested'));assert.equal(saved.status,200,JSON.stringify(saved));assert.equal(saved.customer_code,'0');assert.equal(saved.state.customer_code.next,'1');assert.equal(a.db.tables.customers.find(c=>c.customer_code==='2501').id,oldId);assert.match(a.db.tables.customers.find(c=>c.customer_code==='0').id,/^[a-f0-9-]{36}$/);
+  const high=await a.req('/api/catalog','POST',make(saved.state,'90000','manual'));assert.equal(high.state.customer_code.next,'1');assert.equal(a.db.tables.app_settings.find(s=>s.key==='crm.internal/runtime').value.aux.settings.customer_code_running,'1');
+  const before=copy(a.db.tables);a.db.failCommit=true;assert.equal((await a.req('/api/catalog','POST',make(high.state,'1','suggested'))).status,503);assert.deepEqual(a.db.tables,before);a.db.failCommit=false;
+  a.db.profile().role='manager';assert.equal((await a.req('/api/settings','POST',{customer_code_next:'0',expected_revision:high.state.revision})).status,403);
+ }finally{await a.close();}
+});
+
+test('same-origin Supabase login uses HttpOnly refresh cookie, restores after lost memory and cannot restore after logout',async()=>{
+ const a=await setup({sameOrigin:true});try{
+  assert.equal(a.credentials.cookieSession,true);assert.equal(a.credentials.refreshToken,undefined);
+  const first=await a.refresh();assert.match(first.setCookie,/HttpOnly/);assert.match(first.setCookie,/SameSite=Strict/);assert.match(first.setCookie,/Max-Age=604800/);assert.doesNotMatch(first.setCookie,/; Secure/);
+  a.dropAccess();const restored=await a.req('/api/session');assert.equal(restored.status,200);assert.equal(restored.cookieSession,true);assert.ok(restored.accessToken);assert.equal(restored.refreshToken,undefined);assert.equal(restored.authProvider,'supabase');
+  await a.refresh();const logout=await a.req('/api/logout','POST',{});assert.equal(logout.status,200);assert.match(logout.setCookie,/Max-Age=0/);
+  a.dropAccess();assert.equal((await a.req('/api/session')).status,401);
+ }finally{await a.close();}
+});
+
+test('Supabase automatic delete preview never commits; one confirmation atomically voids and audits',async()=>{
+ const a=await setup();try{
+  const saved=await a.req('/api/transactions','POST',payment()),id=saved.transaction.id,path='/api/transactions/'+id,commits=a.db.commits,audits=a.db.tables.audit_logs.length;
+  const base={expected_revision:saved.state.revision,manage_independently:true,delete_flow:'automatic'};
+  const preview=await a.req(path,'DELETE',{...base,preview_only:true});assert.equal(preview.code,'EFFECTS_REVIEW_REQUIRED',JSON.stringify(preview));assert.equal(preview.adjustment.confirmations_required,1);assert.equal(a.db.commits,commits);assert.equal(a.db.tables.audit_logs.length,audits);
+  const done=await a.req(path,'DELETE',{...base,revision_reason:'Correct mistaken receipt',confirm_effects:true,effects_token:preview.adjustment.review_token});assert.equal(done.status,200,JSON.stringify(done));assert.equal(a.db.commits,commits+1);assert.equal(done.state.transactions.length,0);assert.equal(a.db.tables.transactions[0].status,'void');assert.ok(a.db.tables.audit_logs.length>audits);
+ }finally{await a.close();}
 });
 test('mapping roundtrips snapshots and refuses missing tables, legacy ledger and financial metadata disagreement',async()=>{
  const db=remote();await db.seed();const decoded=M.decode({tables:db.tables});assert.equal(decoded.state.contracts[0].cost_snapshot,12000);assert.equal(decoded.state.products[0].prices[0].totalCost,12000);

@@ -3,8 +3,14 @@ const crypto=require('node:crypto'),Auth=require('./auth.js'),F=require('./finan
 function remoteError(error){const code=error?.code;if(['PGRST202','42883'].includes(code))return Object.assign(Error('Supabase RPC ยังไม่ได้ติดตั้ง กรุณาตรวจ SQL สำหรับ Review'),{status:503,code:'RPC_NOT_INSTALLED'});if(['40001','23505','55P03','STALE_STATE','IDEMPOTENCY_CONFLICT'].includes(code))return Object.assign(Error('ข้อมูลเปลี่ยนแปลงหรือคำขอซ้ำ กรุณาโหลดข้อมูลล่าสุด'),{status:409,code:code==='40001'?'STALE_STATE':code});return Object.assign(Error('Supabase ไม่สามารถทำรายการได้ ไม่มีการบันทึกลงฐานอื่นแทน'),{status:code==='42501'?403:503,code:code||'SUPABASE_UNAVAILABLE'});}
 async function result(promise){let value;try{value=await promise;}catch{throw remoteError();}if(value.error)throw remoteError(value.error);return value.data;}
 class SupabaseAuth{
- constructor(publicClient,serverClient,{clock=()=>new Date().toISOString(),invitation=require('./invitation-config.js').resolve()}={}){this.publicClient=publicClient;this.serverClient=serverClient;this.clock=clock;this.invitation=invitation;}
+ constructor(publicClient,serverClient,{clock=()=>new Date().toISOString(),invitation=require('./invitation-config.js').resolve()}={}){this.publicClient=publicClient;this.serverClient=serverClient;this.clock=clock;this.invitation=invitation;this.refreshFlights=new Map();}
  async rpc(name,args){return result(this.serverClient.rpc(name,args));}
+ async sessionPolicy(actor,action){
+  let state;try{state=await this.rpc('crm_backend_session',{p_actor:actor.id,p_session:actor.sessionId,p_expires_at:new Date(actor.expiresAt*1000).toISOString(),p_action:action});}
+  catch(error){if(error.code==='42501')F.fail('Session หมดอายุหรือถูกยกเลิก กรุณาเข้าสู่ระบบใหม่',401);throw error;}
+  if(state?.policy_version!==2)F.fail('ต้อง Review และติดตั้ง SQL 11_session_policy.sql ก่อนใช้ Session Persistence',503,{code:'SESSION_POLICY_REQUIRED'});
+  return state;
+ }
  async sendPasswordRecovery(email){return this.publicClient.auth.resetPasswordForEmail(email,{redirectTo:this.invitation.redirectTo});}
  async requestPasswordReset(email){
   // Never query account/profile existence here. Every valid address has the same
@@ -15,16 +21,17 @@ class SupabaseAuth{
  async verify(token,{registered=true,passwordSetup=false,allowCompleted=false}={}){
   if(typeof token!=='string'||token.length>16000||token.split('.').length!==3)F.fail('กรุณาเข้าสู่ระบบด้วย Supabase',401);
   let auth;try{auth=await this.publicClient.auth.getUser(token);}catch{throw remoteError();}
-  if(auth.error||!auth.data?.user)F.fail('Session หมดอายุหรือไม่ถูกต้อง กรุณาเข้าสู่ระบบใหม่',401);
+  if(auth.error){if(!auth.error.status||auth.error.status>=500||auth.error.status===429){if(auth.error.code!=='invalid')throw remoteError();}F.fail('Session หมดอายุหรือไม่ถูกต้อง กรุณาเข้าสู่ระบบใหม่',401);}
+  if(!auth.data?.user)F.fail('Session หมดอายุหรือไม่ถูกต้อง กรุณาเข้าสู่ระบบใหม่',401);
   let claims;try{claims=JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString('utf8'));}catch{F.fail('Session ไม่ถูกต้อง',401);}
   if(claims.sub!==auth.data.user.id||!Number.isSafeInteger(claims.exp)||claims.exp*1000<=Date.parse(this.clock())||!claims.session_id)F.fail('Session หมดอายุหรือไม่ถูกต้อง',401);
   const profile=await result(this.serverClient.from('profiles').select('id,display_name,role,is_active,created_at').eq('id',auth.data.user.id).maybeSingle());
-  if(!profile||profile.is_active!==true||!['admin','manager','cashier','viewer'].includes(profile.role))F.fail('บัญชีไม่มี Profile ที่เปิดใช้งานหรือไม่มีสิทธิ์ในระบบ',403);
+  if(!profile||profile.is_active!==true||!['admin','manager','cashier','viewer'].includes(profile.role))F.fail('บัญชีไม่มี Profile ที่เปิดใช้งานหรือไม่มีสิทธิ์ในระบบ',403,{code:'ACCOUNT_DISABLED'});
   const actor={id:profile.id,username:auth.data.user.email||profile.display_name||profile.id,role:profile.role,disabled:0,accessToken:token,sessionId:claims.session_id,expiresAt:claims.exp,csrf_hash:Auth.hash(Auth.hash(token+'|csrf'))};
   const state=await this.rpc('crm_backend_password_state',{p_actor:actor.id,p_session:actor.sessionId,p_action:'read'});
   if(!passwordSetup&&state?.ready!==true)F.fail('กรุณาตั้งรหัสผ่านจากอีเมลเชิญก่อนเข้าใช้งาน',403,{code:'PASSWORD_SETUP_REQUIRED'});
   if(passwordSetup&&state.completed&&!allowCompleted)F.fail('ลิงก์นี้ตั้งรหัสผ่านเสร็จแล้ว กรุณาเข้าสู่ระบบหรือขอลิงก์ใหม่',409,{code:'LINK_ALREADY_USED'});
-  if(registered){const record=await result(this.serverClient.from('app_settings').select('value').eq('key','crm.internal/session/'+claims.session_id).maybeSingle());if(!record?.value||record.value.user_id!==actor.id||record.value.revoked||Date.parse(record.value.expires_at)<=Date.parse(this.clock()))F.fail('Session ถูกยกเลิก กรุณาเข้าสู่ระบบใหม่',401);}
+  if(registered){const record=await result(this.serverClient.from('app_settings').select('value').eq('key','crm.internal/session/'+claims.session_id).maybeSingle());if(!require('./session-policy.js').valid(record?.value,actor,Date.parse(this.clock())))F.fail('Session หมดอายุหรือถูกยกเลิก กรุณาเข้าสู่ระบบใหม่',401);await this.sessionPolicy(actor,'touch');}
   return actor;
  }
  async passwordContext(token){const actor=await this.verify(token,{registered:false,passwordSetup:true});return {email:actor.username,minimum:this.invitation.minimum};}
@@ -37,10 +44,15 @@ class SupabaseAuth{
  }
  async login(username,password,{refresh=false}={}){
   let response;
-  try{response=refresh?await this.publicClient.auth.refreshSession({refresh_token:password}):await this.publicClient.auth.signInWithPassword({email:String(username||'').trim(),password});}catch{throw remoteError();}
+  if(refresh&&(typeof password!=='string'||!password))F.fail('กรุณาเข้าสู่ระบบใหม่',401);
+  try{
+    if(refresh){const key=Auth.hash(password);if(!this.refreshFlights.has(key))this.refreshFlights.set(key,this.publicClient.auth.refreshSession({refresh_token:password}));try{response=await this.refreshFlights.get(key);}finally{this.refreshFlights.delete(key);}}
+    else response=await this.publicClient.auth.signInWithPassword({email:String(username||'').trim(),password});
+  }catch{throw remoteError();}
+  if(response.error?.status>=500||response.error?.status===429||response.error?.name==='AuthRetryableFetchError')throw remoteError();
   if(response.error||!response.data?.session)F.fail(refresh?'Session หมดอายุ กรุณาเข้าสู่ระบบใหม่':'อีเมลหรือรหัสผ่าน Supabase ไม่ถูกต้อง',401);
   const session=response.data.session,actor=await this.verify(session.access_token,{registered:false});
-  await this.rpc('crm_backend_session',{p_actor:actor.id,p_session:actor.sessionId,p_expires_at:new Date(actor.expiresAt*1000).toISOString(),p_action:refresh?'refresh':'register'});
+  await this.sessionPolicy(actor,refresh?'refresh':'register');
   return {actor,credentials:{accessToken:session.access_token,refreshToken:session.refresh_token,expiresAt:actor.expiresAt,csrf:Auth.hash(session.access_token+'|csrf'),authProvider:'supabase'}};
  }
  async logout(actor){await this.rpc('crm_backend_session',{p_actor:actor.id,p_session:actor.sessionId,p_expires_at:new Date(actor.expiresAt*1000).toISOString(),p_action:'revoke'});const response=await this.serverClient.auth.admin.signOut(actor.accessToken,'local');if(response.error)throw remoteError(response.error);}

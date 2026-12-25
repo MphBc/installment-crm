@@ -4,11 +4,13 @@ const Config=require('../supabase-config.js'),Auth=require('./auth.js'),F=requir
 const Mapping=require('./supabase-mapping.js'),{RequestStore}=require('./request-store.js'),{SupabaseAuth,result}=require('./supabase-auth.js');
 class SupabaseRuntime{
  constructor(env,{clock=()=>new Date().toISOString(),clients}={}){
+  const missing=['SUPABASE_URL','SUPABASE_PUBLISHABLE_KEY',...(!clients?['SUPABASE_SECRET_KEY']:[])].filter(name=>!String(env[name]||'').trim());
+  if(missing.length)throw Error('Supabase startup missing environment variables: '+missing.join(', ')+'; no SQLite fallback');
   const config=Config.resolve(env);if(!config.enabled)throw Error('Supabase configuration required; no SQLite fallback');
   const secret=env.SUPABASE_SECRET_KEY;
   if(!clients&&(!secret||!(secret.startsWith('sb_secret_')||secret.split('.').length===3)))throw Error('SUPABASE_SECRET_KEY is required on the backend only');
   if(!clients&&secret&&!secret.startsWith('sb_secret_')){let role;try{role=JSON.parse(Buffer.from(secret.split('.')[1],'base64url').toString('utf8')).role;}catch{}if(role!=='service_role')throw Error('Legacy server credential must be service_role, never an anon or user token');}
-  if(env.NODE_ENV==='production'&&env.CRM_SUPABASE_RPC_REVIEWED!=='true')throw Error('Review and install the separate Supabase RPC SQL before production startup');
+  if(env.NODE_ENV==='production'&&env.CRM_SUPABASE_RPC_REVIEWED!=='true')throw Error('Review and verify the separate Supabase RPC SQL in staging, then set CRM_SUPABASE_RPC_REVIEWED=true before production startup');
   const timeoutFetch=(input,init={})=>fetch(input,{...init,signal:init.signal?AbortSignal.any([init.signal,AbortSignal.timeout(20000)]):AbortSignal.timeout(20000)});
   const options={auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:timeoutFetch}};
   const sdk=clients?null:require('@supabase/supabase-js');

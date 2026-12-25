@@ -437,7 +437,7 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
         <div class="setting-row"><div><b>ชื่อร้าน / บริษัท</b><div class="muted">ใช้แสดงบนระบบและรายงาน</div></div><input value="My Installment Shop"></div>
         <div class="setting-row"><div><b>รอบส่งยอดเริ่มต้น</b><div class="muted">ค่าเริ่มต้นตอนสร้างสัญญา</div></div><select><option>รายอาทิตย์</option><option>รายเดือน</option></select></div>
         <div class="setting-row"><div><b>ยอดขั้นต่ำเริ่มต้น</b><div class="muted">บาท</div></div><input type="number" value="200"></div>
-        <div class="setting-row"><div><b>รูปแบบรหัสลูกค้า</b><div class="muted">เช่น 2501, 2502...</div></div><input value="2501"></div>
+        <form id="customerCodeSettingsForm" class="customer-code-settings" onsubmit="saveCustomerCodeSettings(event)"><h3>รหัสลูกค้า</h3><div class="setting-row"><span>รหัสแนะนำถัดไป</span><strong id="customerCodeSuggestion">—</strong></div><div class="setting-row"><label for="customerCodeNext">Running Number</label><input id="customerCodeNext" type="text" inputmode="numeric" pattern="[0-9]{1,30}" maxlength="30" required aria-describedby="customerCodeSettingsStatus"></div><div class="row"><p id="customerCodeSettingsStatus" class="muted" role="status"></p><button id="customerCodeSave" type="submit" class="btn-primary">บันทึก</button></div></form>
         <div class="setting-row"><div><b>สำรองข้อมูล</b><div class="muted">ดาวน์โหลดข้อมูลทั้งหมด</div></div><button type="button" onclick="downloadBackendBackup()">ดาวน์โหลด Backup</button></div>
       </div>
       <section class="card section document-template-settings" aria-labelledby="documentTemplatesTitle">
@@ -504,10 +504,15 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
 
 <div id="deleteTransactionModal" class="modal" role="alertdialog" aria-modal="true" aria-labelledby="deleteTransactionTitle" aria-describedby="deleteTransactionMessage">
   <div class="modal-box">
-    <h2 id="deleteTransactionTitle" style="margin-top:0">ยืนยันการลบรายการ</h2>
+    <h2 id="deleteTransactionTitle"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/></svg>ยืนยันการลบรายการ</h2>
     <p id="deleteTransactionMessage"></p>
-    <div id="deleteTransactionReasonField" class="field" hidden><label for="deleteTransactionReason">เหตุผลการลบ / ปรับปรุงดอกเบี้ย</label><input id="deleteTransactionReason" maxlength="1000"><p id="deleteTransactionAdjustment" role="alert"></p></div>
-    <div class="row" style="justify-content:flex-end"><button type="button" onclick="closeModal('deleteTransactionModal')">ยกเลิก</button><button type="button" class="btn-danger" onclick="confirmDeleteTransaction()">ลบรายการ</button></div>
+    <div id="deleteTransactionSummary" hidden>
+      <dl class="delete-transaction-facts"><div><dt>วันที่ทำรายการ</dt><dd id="deleteTransactionDate"></dd></div><div><dt id="deleteTransactionAmountLabel">ยอดชำระที่ลบ</dt><dd id="deleteTransactionAmount"></dd></div></dl>
+      <dl class="delete-transaction-balances" aria-live="polite"><div><dt>ยอดคงเหลือปัจจุบัน</dt><dd id="deleteTransactionBefore"></dd></div><div><dt>ยอดคงเหลือหลังลบ</dt><dd id="deleteTransactionAfter">รอตรวจสอบ</dd></div></dl>
+      <details id="deleteTransactionAllocationDetails" hidden><summary id="deleteTransactionAllocationLabel"></summary><p id="deleteTransactionAllocationText"></p></details>
+    </div>
+    <div id="deleteTransactionReasonField" class="field" hidden><label for="deleteTransactionReason">เหตุผลการลบ</label><input id="deleteTransactionReason" maxlength="1000" placeholder="ระบุเหตุผล..." oninput="resetTransactionDeletePreview()"><p id="deleteTransactionAdjustment" role="alert"></p><button id="deleteTransactionRetry" type="button" class="delete-transaction-retry" hidden onclick="retryTransactionDeletePreview()">ลองใหม่</button></div>
+    <footer class="delete-transaction-footer"><small><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.6 7M3 4v7h7M12 7v5l3 2"/></svg>ระบบจะเก็บประวัติการแก้ไขไว้</small><div class="delete-transaction-buttons"><button type="button" onclick="closeModal('deleteTransactionModal')">ยกเลิก</button><button type="button" class="btn-danger" onclick="confirmDeleteTransaction()">ยืนยันการลบ</button></div></footer>
   </div>
 </div>
 
@@ -562,7 +567,7 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
 
       <div class="field customer-identity-field">
         <label for="customerId">รหัสลูกค้า</label>
-        <input id="customerId" value="2512" readonly style="background:#f9fafb;color:#6b7280">
+        <input id="customerId" type="text" inputmode="numeric" pattern="[0-9]{1,30}" maxlength="30" required oninput="this.dataset.manual='1';this.setCustomValidity('')">
         <div class="muted" style="font-size:12px">Running number อัตโนมัติ</div>
       </div>
 
@@ -768,8 +773,8 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
 <div id="priceModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="priceModalTitle">
   <div class="modal-box"><h2 id="priceModalTitle" style="margin-top:0">เพิ่มรายการราคา</h2>
     <form id="priceForm" onsubmit="savePrice(event)"><div class="form-grid">
-      <div class="field full"><label for="priceName">ชื่อราคา *</label><input id="priceName" required maxlength="100" oninput="this.setCustomValidity('')"></div>
-      <div class="field"><label for="priceAmount">ราคา *</label><input id="priceAmount" type="number" min="0.01" step="0.01" required oninput="calculatePriceProfit()"></div>
+      <div class="field full"><label for="priceName">ประเภทราคา *</label><input id="priceName" required maxlength="100" oninput="this.setCustomValidity('')"></div>
+      <div class="field"><label for="priceAmount">ราคาขาย *</label><input id="priceAmount" type="number" min="0.01" step="0.01" required oninput="calculatePriceProfit()"></div>
       <div class="field"><label for="priceEffectiveDate">วันที่เริ่มใช้</label><input id="priceEffectiveDate" type="date"></div>
       <div class="full form-heading">ข้อมูลต้นทุน</div>
       <div class="field"><label for="purchasePrice">ราคาซื้อ</label><input id="purchasePrice" type="number" min="0" step="0.01" value="0" required oninput="calculatePriceProfit()"></div>
@@ -815,7 +820,15 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
     <footer class="document-export-footer"><button type="button" data-document-export="docx" onclick="exportContractDocument('docx')">ดาวน์โหลด Word</button><button type="button" data-document-export="pdf" class="btn-primary" onclick="exportContractDocument('pdf')">ดาวน์โหลด PDF</button><button type="button" data-document-export="png" onclick="exportContractDocument('png')">ดาวน์โหลด PNG</button></footer>
   </div>
 </div>
-<div id="backendLogin" class="auth-overlay" hidden><form class="auth-box" onsubmit="backendLogin(event)"><h1>เข้าสู่ระบบ</h1><p class="muted">Installment CRM</p><div class="field"><label for="backendUsername">ชื่อผู้ใช้</label><input id="backendUsername" required autocomplete="username"></div><div class="field"><label for="backendPassword">รหัสผ่าน</label><input id="backendPassword" type="password" required autocomplete="current-password"></div><p id="backendLoginError" role="alert"></p><button id="backendLoginButton" type="submit" class="btn-primary">เข้าสู่ระบบ</button><a id="backendForgotLink" href="forgot-password.html" class="auth-text-link">ลืมรหัสผ่าน?</a></form><section id="backendForgotPasswordPanel" class="auth-box" hidden aria-label="Forgot password"></section></div>
+<div id="backendLogin" class="auth-overlay" hidden>
+  <form class="auth-box" onsubmit="backendLogin(event)"><h1>เข้าสู่ระบบ</h1><p class="muted">Future AK One · Installment CRM</p>
+    <div class="field"><label for="backendUsername">ชื่อผู้ใช้</label><input id="backendUsername" required autocomplete="username"></div>
+    <div class="field"><label for="backendPassword">รหัสผ่าน</label><div class="login-password-input"><input id="backendPassword" type="password" required autocomplete="current-password"><button id="backendPasswordToggle" type="button" onclick="toggleBackendPassword()" aria-label="แสดงรหัสผ่าน" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
+    <p id="backendLoginError" role="alert"></p><button id="backendLoginButton" type="submit" class="btn-primary">เข้าสู่ระบบ</button><a id="backendForgotLink" href="forgot-password.html" class="auth-text-link">ลืมรหัสผ่าน?</a>
+  </form>
+  <section id="backendRestorePanel" class="auth-box" hidden aria-label="ตรวจสอบ Session"><p id="backendRestoreStatus" role="status">กำลังตรวจสอบการเข้าสู่ระบบ…</p><button type="button" onclick="initializeBackend()">ลองเชื่อมต่อใหม่</button></section>
+  <section id="backendForgotPasswordPanel" class="auth-box" hidden aria-label="Forgot password"></section>
+</div>
 <div id="sidebarTooltip" class="sidebar-tooltip" role="tooltip" hidden></div>
 <div id="transactionSummaryToast" class="summary-toast" role="status" aria-live="polite" hidden></div>
 <div id="contractFinancialDetailModal" class="modal" onclick="if(event.target===this)closeModal('contractFinancialDetailModal')"><section class="modal-box financial-detail-modal" role="dialog" aria-modal="true" aria-labelledby="financialDetailTitle" tabindex="-1"><div class="topbar"><h2 id="financialDetailTitle">รายละเอียดการเงิน</h2><button type="button" aria-label="ปิดรายละเอียดการเงิน" onclick="closeModal('contractFinancialDetailModal')">×</button></div><dl id="financialDetailValues" class="financial-detail-grid"></dl></section></div>
@@ -884,6 +897,7 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
 <script src="contract-financial-core.js"></script>
 <script src="transaction-display-core.js"></script>
 <script src="payment-behavior-core.js"></script>
+<script src="customer-code-core.js"></script>
 <script src="crm.js"></script>
 <script src="customer-payments.js"></script>
 <script src="overdue-interest.js"></script>
