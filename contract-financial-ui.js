@@ -23,21 +23,28 @@ function contractFinancialCardMarkup(c,withDetails=true,compact=false){
 }
 const financialOldOverview=renderFinancialOverview;
 renderFinancialOverview=function(){
-  financialOldOverview();const rows=contracts.map(c=>calculateContractFinancials(c.id)),sum=key=>rows.reduce((s,r)=>s+Math.round((r[key]||0)*100),0)/100,profit=rows.filter(r=>r.costKnown).reduce((s,r)=>s+Math.round(r.expectedProfit*100),0)/100;
-  const knownCount=rows.filter(r=>r.costKnown).length;
-  for(const page of ['dashboard','reports']){let brief=el(page).querySelector('.financial-brief');if(!brief){brief=document.createElement('p');brief.className='financial-brief muted';el(page).appendChild(brief);}brief.textContent='ยอดหนี้คงเหลือ ฿'+money(sum('outstandingBalance'))+(canViewContractProfit()?' · กำไรคาดการณ์ '+(rows.length&&!knownCount?'ไม่พบข้อมูลต้นทุน':'฿'+money(profit)+(knownCount<rows.length?' (เฉพาะต้นทุนครบ)':'')):'');}
-  const reports=document.querySelectorAll('#reports > .grid.kpis .kpi-value');if(reports[2])reports[2].textContent='฿'+money(sum('outstandingBalance'));
+  financialOldOverview();
   renderContractProfitReport();
 };
 function profitFilterRows(rows){
-  const read=id=>el(id)?.value||'',search=read('profitSearch').trim().toLocaleLowerCase(),status=read('profitStatus'),recovery=read('profitRecovery'),from=read('profitFrom'),to=read('profitTo'),sort=read('profitSort')||'expectedProfit';
+  const read=id=>el(id)?.value||'',search=read('profitSearch').trim().toLocaleLowerCase(),status=read('profitStatus'),recovery=read('profitRecovery'),from=typeof financialReportRange==='function'?financialReportRange().from:'',to=typeof financialReportRange==='function'?financialReportRange().to:'',sort=read('profitSort')||'expectedProfit';
   return ContractFinancialCore.filterReports(rows,{search,status,recovery,from,to,sort});
 }
 function contractProfitRows(){return contracts.map(c=>({...calculateContractFinancials(c.id),customerId:c.customer_id,customerName:customers.find(customer=>customer.id===c.customer_id)?.name||'',productName:c.product_name,startDate:c.start_date,status:c.status==='review_required'?'review_required':calculateContractFinancials(c.id).outstandingBalance>0?'active':'closed'}));}
 function financialDisplay(value){return value===null||value===undefined?'ไม่พบข้อมูลต้นทุน':'฿'+money(value);}
+let contractProfitServerCache=null,contractProfitServerPending=null;
 function renderContractProfitReport(){
   const host=el('contractProfitReport');if(!host)return;host.hidden=!canViewContractProfit();if(host.hidden){host.querySelectorAll('[data-profit-private]').forEach(node=>node.replaceChildren());el('financialDetailValues')?.replaceChildren();return;}
-  const rows=profitFilterRows(contractProfitRows()),known=rows.filter(r=>r.costKnown),sum=(list,key)=>list.reduce((s,r)=>s+Math.round(r[key]*100),0)/100;
+  if(el('reportProfitDetails')&&!el('reportProfitDetails').open)return;
+  if(typeof backendActive==='function'&&backendActive()){
+    const date=typeof financialReportRange==='function'?financialReportRange().to:todayBangkok(),key=crmBackend.revision+'|'+date;
+    if(contractProfitServerCache?.key!==key){
+      if(contractProfitServerPending?.key===key)return contractProfitServerPending.promise;
+      el('profitRows').innerHTML='<tr><td colspan="9">กำลังโหลด...</td></tr>';
+      const request={key};request.promise=backendRequest('/api/reports/contracts?as_of='+encodeURIComponent(date)).then(result=>{if(contractProfitServerPending!==request)return;contractProfitServerCache={key,rows:result.rows};return renderContractProfitReport();}).catch(error=>{el('profitRows').innerHTML='<tr><td colspan="9">'+escapeHtml(error.message)+'</td></tr>';}).finally(()=>{if(contractProfitServerPending===request)contractProfitServerPending=null;});contractProfitServerPending=request;return request.promise;
+    }
+  }
+  const rows=profitFilterRows(typeof backendActive==='function'&&backendActive()?contractProfitServerCache.rows:contractProfitRows()),known=rows.filter(r=>r.costKnown),sum=(list,key)=>list.reduce((s,r)=>s+Math.round(r[key]*100),0)/100;
   const knownSum=key=>rows.length&&!known.length?null:sum(known,key);
   el('profitKpis').innerHTML=[['ต้นทุนรวม',knownSum('totalCost')],['เงินสดรับสะสม',sum(rows,'actualCashReceived')],['เงินสดรับหักต้นทุน',knownSum('cashSurplus')],['กำไรคาดการณ์',knownSum('expectedProfit')]].map(([label,value],index)=>`<div><span class="muted">${label}</span><strong class="${value<0?'financial-negative':index>=2&&value>0?'financial-positive':''}">${value===null?'—':'฿'+money(value)}</strong></div>`).join('');
   el('profitCount').textContent=`พบ ${rows.length} สัญญา${known.length!==rows.length?' · ไม่รวมสัญญาที่ต้นทุนไม่ครบในการรวมกำไร':''}`;
@@ -52,4 +59,4 @@ async function openContractFinancialDetail(id){
   openModal('contractFinancialDetailModal');
   if(f.costBreakdown)el('financialDetailValues').insertAdjacentHTML('beforeend',[['ราคาซื้อ','purchasePrice'],['ค่าขนส่ง','shippingCost'],['ค่าใช้จ่ายอื่น','otherCost'],['ส่วนลด Supplier','supplierDiscount']].map(([label,key])=>`<div><dt>${label} ณ วันเปิดสัญญา</dt><dd>${financialDisplay(f.costBreakdown[key])}</dd></div>`).join(''));
 }
-function exportContractProfit(){if(!canViewContractProfit())return;if(typeof backendActive!=='function'||!backendActive()){alert('กรุณาเข้าสู่ระบบเพื่อดาวน์โหลดรายงาน');return;}const params=new URLSearchParams();for(const [name,id] of [['search','profitSearch'],['status','profitStatus'],['recovery','profitRecovery'],['from','profitFrom'],['to','profitTo'],['sort','profitSort']])if(el(id).value)params.set(name,el(id).value);return backendDownload('/api/reports/contracts.xlsx?'+params,'contract-profit.xlsx');}
+function exportContractProfit(){if(!canViewContractProfit())return;if(typeof backendActive!=='function'||!backendActive()){alert('กรุณาเข้าสู่ระบบเพื่อดาวน์โหลดรายงาน');return;}const params=new URLSearchParams();for(const [name,id] of [['search','profitSearch'],['status','profitStatus'],['recovery','profitRecovery'],['sort','profitSort']])if(el(id)?.value)params.set(name,el(id).value);if(typeof financialReportRange==='function'){const r=financialReportRange();params.set('from',r.from);params.set('to',r.to);params.set('as_of',r.to);}return backendDownload('/api/reports/contracts.xlsx?'+params,'contract-profit.xlsx');}

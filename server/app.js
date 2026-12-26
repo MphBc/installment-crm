@@ -20,6 +20,7 @@ publicFiles.add('frontend-config.js');publicFiles.add('api-config.js');
 publicFiles.add('set-password.html');publicFiles.add('set-password.js');publicFiles.add('set-password.css');
 publicFiles.add('forgot-password.html');publicFiles.add('forgot-password.js');publicFiles.add('auth-flow.css');
 publicFiles.add('customer-code-core.js');
+publicFiles.add('financial-dashboard.js');
 function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>new Date().toISOString(),supabaseEnv=process.env,allowedOrigins=[],storageProvider='sqlite',supabaseRuntime=null}={}){
   const supabaseConfig=SupabaseConfig.resolve(supabaseEnv);
   const permittedOrigins=new Set(allowedOrigins.map(value=>require('./deployment-config.js').parseOrigin(value,'allowedOrigins')));
@@ -166,7 +167,7 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
             store.writeState({...state,document_templates:input.templates});store.audit('templates.update','templates',state.document_templates,input.templates,actor,clock());return {ok:true};
           }));
         }
-        if(url.pathname==='/api/settings'&&method==='GET'){requirePermission(actor,'catalog');return json(res,200,{settings:store.getSetting('public_settings',{}),customer_code:CustomerCodes.configuration(store,store.state())});}
+        if(url.pathname==='/api/settings'&&method==='GET'){requirePermission(actor,'catalog');const state=store.state();return json(res,200,{settings:store.getSetting('public_settings',{}),revision:state.revision,customer_code:CustomerCodes.configuration(store,state)});}
         if(url.pathname==='/api/settings'&&method==='POST'){
           requirePermission(actor,'catalog');const input=await body(req);return json(res,200,mutate(actor,req,input,state=>{
             if(Object.hasOwn(input,'customer_code_next')){
@@ -176,11 +177,20 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
               store.setSetting(CustomerCodes.Code.key,value);store.setSetting('revision',state.revision+1);store.audit('customer_code.update','customer_code',before,value,actor,clock());return {ok:true};
             }
             if(!input.settings||typeof input.settings!=='object'||Array.isArray(input.settings)||Object.keys(input.settings).some(k=>!/^app\.[a-zA-Z0-9_.-]{1,80}$/.test(k)))F.fail('ใช้เฉพาะ Settings ที่ขึ้นต้น app. ไม่ใช่ Financial Policy');
+            if(input.expected_revision!==undefined&&input.expected_revision!==state.revision)F.fail('ข้อมูลถูกแก้ไข กรุณาโหลดข้อมูลล่าสุด',409,{code:'STALE_STATE'});
+            if(Object.hasOwn(input.settings,'app.company_name')&&(typeof input.settings['app.company_name']!=='string'||!input.settings['app.company_name'].trim()||input.settings['app.company_name'].length>200))F.fail('ชื่อบริษัทต้องมีความยาว 1–200 ตัวอักษร');
             const before=store.getSetting('public_settings',{});store.setSetting('public_settings',input.settings);store.setSetting('revision',state.revision+1);store.audit('settings.update','settings',before,input.settings,actor,clock());return {ok:true};
           }));
         }
+        if(method==='GET'&&/^\/api\/reports\/financial(?:\.(?:xlsx|csv))?$/.test(url.pathname)){
+          requirePermission(actor,'financials');const Dashboard=require('./financial-dashboard.js'),state=store.state();
+          if(url.searchParams.has('revision')&&String(state.revision)!==url.searchParams.get('revision'))F.fail('ข้อมูลเปลี่ยนแล้ว กรุณาอัปเดตรายงานก่อนส่งออก',409);
+          const report=Dashboard.build(state,url.searchParams,today(),clock());
+          if(url.pathname.endsWith('.xlsx')||url.pathname.endsWith('.csv')){const excel=url.pathname.endsWith('.xlsx'),bytes=excel?require('./profit-report.js').workbook(Dashboard.exportRows(report),'Financial report'):Dashboard.csv(report);res.writeHead(200,{'Content-Type':excel?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="financial-report.'+(excel?'xlsx':'csv')+'"','Cache-Control':'no-store'});res.end(bytes);return;}
+          return json(res,200,{report});
+        }
         if(method==='GET'&&/^\/api\/reports\/contracts(?:\.xlsx|\/[^/]+)?$/.test(url.pathname)){
-          requirePermission(actor,'financials');const Reports=require('./profit-report.js'),rows=Reports.rows(store.state(),today());
+          requirePermission(actor,'financials');const asOf=url.searchParams.get('as_of')||today();if(!F.Core.dateOK(asOf)||asOf>today())F.fail('Invalid report date');const Reports=require('./profit-report.js'),rows=Reports.rows(store.state(),asOf);
           if(url.pathname.endsWith('.xlsx')){const bytes=Reports.xlsx(Reports.filter(rows,url.searchParams));res.writeHead(200,{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':'attachment; filename="contract-profit.xlsx"','Cache-Control':'no-store'});res.end(bytes);return;}
           const id=url.pathname.split('/')[4];if(id){const financial=rows.find(r=>r.contractId===decodeURIComponent(id));if(!financial)F.fail('ไม่พบสัญญา',404);return json(res,200,{financial});}return json(res,200,{rows:Reports.filter(rows,url.searchParams)});
         }
@@ -382,10 +392,10 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
       }
       if(method!=='GET'&&method!=='HEAD')F.fail('ไม่รองรับ Method',405);
       const relative=decodeURIComponent(url.pathname==='/'?'index.html':url.pathname.slice(1));
-      if(!publicFiles.has(relative)&&!(relative.startsWith('vendor/')&&!relative.includes('..')&&/\.(js|ttf|txt|md|json)$/.test(relative)))F.fail('ไม่พบไฟล์',404);
+      if(!publicFiles.has(relative)&&!(relative.startsWith('vendor/')&&!relative.includes('..')&&/\.(js|ttf|txt|md|json)$/.test(relative))&&!/^assets\/brand\/[A-Za-z0-9_.-]+\.(png|svg|webp)$/i.test(relative))F.fail('ไม่พบไฟล์',404);
       const publicFilename=path.resolve(root,relative);if(!publicFilename.startsWith(root+path.sep)||!fs.existsSync(publicFilename)||!fs.statSync(publicFilename).isFile())F.fail('ไม่พบไฟล์',404);
-      const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.ttf':'font/ttf','.txt':'text/plain; charset=utf-8','.md':'text/plain; charset=utf-8','.json':'application/json'};
-      res.writeHead(200,{'Content-Type':types[path.extname(publicFilename)],'X-Content-Type-Options':'nosniff','Cache-Control':'no-cache','Content-Security-Policy':`default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; connect-src 'self' blob:${supabaseConfig.enabled?' '+supabaseConfig.url:''}; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`,'Referrer-Policy':'same-origin'});if(method==='HEAD')res.end();else fs.createReadStream(publicFilename).on('error',()=>res.destroy()).pipe(res);
+      const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.webp':'image/webp','.ttf':'font/ttf','.txt':'text/plain; charset=utf-8','.md':'text/plain; charset=utf-8','.json':'application/json'};
+      res.writeHead(200,{'Content-Type':types[path.extname(publicFilename).toLowerCase()],'X-Content-Type-Options':'nosniff','Cache-Control':'no-cache','Content-Security-Policy':`default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; connect-src 'self' blob:${supabaseConfig.enabled?' '+supabaseConfig.url:''}; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`,'Referrer-Policy':'same-origin'});if(method==='HEAD')res.end();else fs.createReadStream(publicFilename).on('error',()=>res.destroy()).pipe(res);
     }catch(error){if(!res.headersSent)json(res,error.status||400,{error:error.status||error.message&&!/SQLITE|constraint|UNIQUE|CHECK|FOREIGN KEY/i.test(error.message)?error.message:'ไม่สามารถบันทึกข้อมูลได้ กรุณาตรวจข้อมูลอ้างอิง',...(error.code?{code:error.code}:{}),...(error.adjustment?{adjustment:error.adjustment}:{})});else res.end();}
   }
   async function createAdmin(username,password){

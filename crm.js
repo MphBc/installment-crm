@@ -77,6 +77,7 @@ document.addEventListener('keydown',event=>{
 });
 initializeSidebar();
 function go(id){
+  if(typeof navigationPageAllowed==='function'&&!navigationPageAllowed(id))return false;
   closeProductMenu();
   closePriceMenu();
   closeCustomerMenu();
@@ -84,6 +85,8 @@ function go(id){
   document.getElementById(id).classList.add('active');
   const menuPage=id==='customerDetail'?'customers':id==='contractDetail'?'contracts':id;
   document.querySelectorAll('.nav-btn').forEach(b=>{const active=b.dataset.page===menuPage;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+  document.title='Future AK One · '+(document.querySelector('.nav-btn[data-page="'+menuPage+'"] .nav-label')?.textContent||'Future AK One');
+  if(id==='settings'&&typeof showSettingsSection==='function')showSettingsSection();
   hideSidebarTooltip();closeSidebarDrawer(true);
   window.scrollTo({top:0,behavior:'smooth'});
 }

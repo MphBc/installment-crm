@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Installment CRM</title>
+<title>Future AK One · ภาพรวม</title>
 <style>
 :root{
   --bg:#f6f7fb;--card:#fff;--text:#1f2937;--muted:#6b7280;--line:#e5e7eb;
@@ -72,7 +72,7 @@ textarea{font:inherit;border:1px solid var(--line);border-radius:10px;padding:10
 #customers .customer-totals .progress>div{background:var(--green)}
 #customers .customer-info{display:inline-flex;vertical-align:middle;justify-content:center;align-items:center;width:24px;height:24px;padding:0;border:none;background:transparent;color:var(--muted)}
 #customers .customer-info svg{width:15px;height:15px}
-#customers .customer-info:focus-visible,#customers .customer-totals:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+#customers .customer-info:focus-visible,#customers .customer-totals:focus-visible{outline:2px solid var(--success);outline-offset:-2px;border-radius:4px}
 #customers .customer-empty{text-align:center;padding:32px}
 @media(max-width:560px){#customers .customer-filter{flex:1;min-width:140px}#customers .customer-filter-search{flex-basis:100%}}
 .customer-actions button{display:inline-flex;align-items:center;justify-content:center;flex:0 0 36px;width:36px;height:36px;min-height:36px;padding:0;border:1px solid transparent;border-radius:10px;transition:background-color .15s,color .15s}
@@ -81,7 +81,7 @@ textarea{font:inherit;border:1px solid var(--line);border-radius:10px;padding:10
 .customer-actions [data-view-customer]:hover{background:#dbeafe}
 .customer-actions [data-edit-customer]{background:#f3f4f6;color:#374151}
 .customer-actions [data-edit-customer]:hover{background:#e5e7eb}
-.customer-actions button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.customer-actions button:focus-visible{outline:2px solid var(--success);outline-offset:-2px}
 .btn-payment{background:#dcfce7;color:#166534;border-color:#bbf7d0}
 .field-error{font-size:12px;color:var(--red);margin:0;min-height:0}
 .payment-summary{background:#f9fafb;border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0}
@@ -244,34 +244,43 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
 <link rel="stylesheet" href="auth-flow.css">
 </head>
 <body>
-<div class="app">
+<section id="backendRestorePanel" class="brand-loading" aria-label="Future AK One" aria-busy="true">
+  <div class="brand-loading-content">
+    <div id="brandLoadingLogo" class="brand-loading-logo" aria-hidden="true"><span id="brandLoadingFallback">F</span><img id="brandLoadingImage" alt="" hidden></div>
+    <h1>Future AK One</h1>
+    <div id="brandLoadingProgress" class="brand-loading-progress" role="progressbar" aria-label="กำลังโหลด"><span></span></div>
+    <p id="backendRestoreStatus" role="status">กำลังโหลด...</p>
+    <button type="button" hidden onclick="initializeBackend()">ลองอีกครั้ง</button>
+  </div>
+</section>
+<div class="app" inert>
   <aside id="appSidebar" class="sidebar" aria-label="เมนูระบบ">
     <div class="app-brand-row"><div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8m-8 4h4"/></svg></span><span class="brand-name">Installment CRM</span></div><button id="sidebarDrawerClose" type="button" class="sidebar-drawer-close" aria-label="ปิดเมนู" onclick="closeSidebarDrawer(true)">×</button></div>
     <nav id="appNavigation" class="nav" aria-label="เมนูหลัก">
       <div class="nav-group" role="group" aria-labelledby="nav-group-overview">
-        <span id="nav-group-overview" class="nav-group-label">ภาพรวม</span>
+        <span id="nav-group-overview" class="summary-sr-only">ภาพรวม</span>
         <div class="nav-group-items">
-          <button class="nav-btn active" data-page="dashboard" aria-current="page" aria-label="Dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="nav-label">Dashboard</span></button>
+          <button class="nav-btn active" data-page="dashboard" aria-current="page" aria-label="ภาพรวม"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span class="nav-label">ภาพรวม</span></button>
         </div>
       </div>
       <div class="nav-group" role="group" aria-labelledby="nav-group-master">
-        <span id="nav-group-master" class="nav-group-label">ข้อมูลพื้นฐาน</span>
+        <span id="nav-group-master" class="nav-group-label">จัดการข้อมูล</span>
         <div class="nav-group-items">
           <button class="nav-btn" data-page="products" aria-label="สินค้า"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 5v10l9 4 9-4V8M12 13v9m-5-16 10 5"/></svg><span class="nav-label">สินค้า</span></button>
           <button class="nav-btn" data-page="customers" aria-label="ลูกค้า"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3m2-16a3 3 0 0 1 0 6m2 4a5 5 0 0 1 2 4v2"/></svg><span class="nav-label">ลูกค้า</span></button>
+          <button class="nav-btn" data-page="contracts" aria-label="สัญญาผ่อน"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8l-5-5Zm0 0v6h5M8 13h8m-8 4h5"/></svg><span class="nav-label">สัญญาผ่อน</span></button>
         </div>
       </div>
-      <div class="nav-group" role="group" aria-labelledby="nav-group-transactions">
-        <span id="nav-group-transactions" class="nav-group-label">ธุรกรรม</span>
+      <div class="nav-group" role="group" aria-labelledby="nav-group-finance">
+        <span id="nav-group-finance" class="nav-group-label">การเงิน</span>
         <div class="nav-group-items">
-          <button class="nav-btn" data-page="contracts" aria-label="สัญญาผ่อน"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8l-5-5Zm0 0v6h5M8 13h8m-8 4h5"/></svg><span class="nav-label">สัญญาผ่อน</span></button>
-          <button class="nav-btn" data-page="payments" aria-label="การชำระเงิน"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20m-16 5h4"/></svg><span class="nav-label">การชำระเงิน</span></button>
+          <button class="nav-btn" data-page="payments" aria-label="ธุรกรรม"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20m-16 5h4"/></svg><span class="nav-label">ธุรกรรม</span></button>
+          <button class="nav-btn" data-page="reports" aria-label="รายงานการเงิน"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 17v-5m5 5V7m5 10v-8"/></svg><span class="nav-label">รายงานการเงิน</span></button>
         </div>
       </div>
       <div class="nav-group" role="group" aria-labelledby="nav-group-management">
-        <span id="nav-group-management" class="nav-group-label">การจัดการ</span>
+        <span id="nav-group-management" class="summary-sr-only">ตั้งค่า</span>
         <div class="nav-group-items">
-          <button class="nav-btn" data-page="reports" aria-label="รายงาน"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 17v-5m5 5V7m5 10v-8"/></svg><span class="nav-label">รายงาน</span></button>
           <button class="nav-btn" data-page="settings" aria-label="ตั้งค่า"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m9 3-1 3-3 1-2 3 2 2-1 3 2 3h3l2 3 3-1 1-3 3-1 2-3-2-2 1-3-2-3h-3l-2-3-3 1Z"/></svg><span class="nav-label">ตั้งค่า</span></button>
         </div>
       </div>
@@ -284,27 +293,20 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
   <main class="main">
     <section id="dashboard" class="page active">
       <div class="topbar">
-        <div><h1>Dashboard</h1><div class="muted">ภาพรวมลูกค้าและยอดผ่อน</div></div>
+        <div><h1>ภาพรวม</h1><div class="muted">รายการที่ต้องติดตามวันนี้</div></div>
       </div>
       <div class="grid kpis">
-        <div class="card"><div class="kpi-title">ลูกค้าทั้งหมด</div><div class="kpi-value">—</div></div>
-        <div class="card"><div class="kpi-title">กำลังผ่อน</div><div class="kpi-value">—</div></div>
-        <div class="card"><div class="kpi-title">ยอดรับวันนี้</div><div class="kpi-value">—</div></div>
-        <div class="card"><div class="kpi-title">ยอดรับเดือนนี้</div><div class="kpi-value">—</div></div>
+        <div class="card"><div class="kpi-title">ยอดรับเงินวันนี้</div><div class="kpi-value" id="overviewCashToday">—</div></div>
+        <div class="card"><div class="kpi-title">ครบกำหนดวันนี้</div><div class="kpi-value" id="overviewDueToday">—</div></div>
+        <div class="card"><div class="kpi-title">ขาดส่ง</div><div class="kpi-value" id="overviewOverdue">—</div></div>
+        <div class="card"><div class="kpi-title">สัญญาที่กำลังดำเนินการ</div><div class="kpi-value" id="overviewActive">—</div></div>
+        <div class="card"><div class="kpi-title">ถึงเกณฑ์รับเครื่อง</div><div class="kpi-value" id="overviewHandover">—</div></div>
       </div>
 
       <div class="split section">
         <div class="card">
-          <h3 style="margin-top:0">ยอดรับ 7 วันล่าสุด</h3>
-          <div class="chart">
-            <div class="bar" style="height:42%"><span>จ.</span></div>
-            <div class="bar" style="height:65%"><span>อ.</span></div>
-            <div class="bar" style="height:58%"><span>พ.</span></div>
-            <div class="bar" style="height:82%"><span>พฤ.</span></div>
-            <div class="bar" style="height:74%"><span>ศ.</span></div>
-            <div class="bar" style="height:91%"><span>ส.</span></div>
-            <div class="bar" style="height:50%"><span>อา.</span></div>
-          </div>
+          <h3 style="margin-top:0">ถึงเกณฑ์รับเครื่อง</h3>
+          <div id="dashboardHandover" class="follow-up-list"></div>
         </div>
         <div class="card">
           <h3 style="margin-top:0">รายการที่ต้องติดตาม</h3>
@@ -318,7 +320,7 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
     <section id="customers" class="page">
       <div class="topbar">
         <h1>ลูกค้า</h1>
-        <button class="btn-primary" onclick="openCustomer()">+ เพิ่มลูกค้า</button>
+        <button class="btn-primary" data-requires="payments" onclick="openCustomer()">+ เพิ่มลูกค้า</button>
       </div>
       <div class="card">
         <div class="customer-filters">
@@ -345,7 +347,7 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
     <section id="products" class="page">
       <div class="topbar">
         <div><h1>สินค้า</h1><div class="muted">จัดการข้อมูลสินค้า ราคา และต้นทุน</div></div>
-        <button class="btn-primary" onclick="openProduct()">+ เพิ่มสินค้า</button>
+        <button class="btn-primary" data-requires="catalog" onclick="openProduct()">+ เพิ่มสินค้า</button>
       </div>
       <div class="card">
         <div class="row" style="margin-bottom:14px">
@@ -365,8 +367,8 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
 
     <section id="payments" class="page">
       <div class="topbar">
-        <div><h1>การชำระเงิน</h1><div class="muted">ดูและบันทึกรายการรับชำระและส่วนลด</div></div>
-        <button class="btn-success" onclick="openPayment()">+ บันทึกรายการ</button>
+        <div><h1>ธุรกรรม</h1><div class="muted">ตรวจสอบและจัดการรายการทางการเงิน</div></div>
+        <button class="btn-success" data-requires="payments" onclick="openPayment()">+ บันทึกรายการ</button>
       </div>
       <div class="grid kpis">
         <div class="card"><div class="kpi-title">รับเงินจริงวันนี้</div><div class="kpi-value">—</div></div>
@@ -377,7 +379,7 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
       <div class="section card">
         <div class="row" style="margin-bottom:14px">
           <input id="paymentSearch" class="search" aria-label="ค้นหาการชำระ" placeholder="ค้นหารหัส / ชื่อ" oninput="renderPaymentRows()">
-          <select id="transactionTypeFilter" aria-label="ประเภทรายการ" onchange="renderPaymentRows()"><option value="">ทุกประเภท</option><option value="payment">ชำระเงิน</option><option value="discount">ส่วนลด</option></select>
+          <select id="transactionTypeFilter" aria-label="ประเภทรายการ" onchange="renderPaymentRows()"><option value="">ทุกประเภท</option><option value="payment">ชำระเงิน</option><option value="interest">ดอกเบี้ย</option><option value="discount">ส่วนลด</option><option value="interest_waiver">ยกเว้นดอกเบี้ย</option></select>
           <input id="paymentDateFilter" type="date" aria-label="วันที่ชำระ" onchange="renderPaymentRows()">
           <select id="paymentMethodFilter" aria-label="ช่องทางการชำระ" onchange="renderPaymentRows()"><option value="">ทุกช่องทาง</option><option value="transfer">โอนเงิน</option><option value="cash">เงินสด</option><option value="other">อื่น ๆ</option></select>
         </div>
@@ -389,60 +391,61 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
     </section>
 
     <section id="contracts" class="page">
-      <div class="topbar"><h1>สัญญาผ่อน</h1><button class="btn-primary" onclick="openContract()">+ สร้างสัญญาใหม่</button></div>
+      <div class="topbar"><h1>สัญญาผ่อน</h1><button class="btn-primary" data-requires="payments" onclick="openContract()">+ สร้างสัญญาใหม่</button></div>
       <div class="contract-toolbar"><label class="summary-sr-only" for="contractSearch">ค้นหาสัญญา</label><input id="contractSearch" type="search" placeholder="ค้นหาเลขสัญญา ลูกค้า หรือสินค้า" oninput="renderContractRows()"><label class="summary-sr-only" for="contractStatusFilter">สถานะสัญญา</label><select id="contractStatusFilter" onchange="renderContractRows()"><option value="">ทุกสถานะ</option><option value="active">กำลังผ่อน</option><option value="closed">ปิดยอดแล้ว</option></select><span id="contractResultCount" class="muted" aria-live="polite"></span></div>
       <div class="card table-wrap"><table class="contract-center-table"><thead><tr><th>เลขสัญญา</th><th>ลูกค้า</th><th>สินค้า</th><th>วันที่เปิดสัญญา</th><th>สถานะ</th><th>จัดการ</th></tr></thead><tbody id="contractCenterRows"></tbody></table></div>
     </section>
 
     <section id="reports" class="page">
-      <div class="topbar">
-        <div><h1>รายงาน</h1><div class="muted">สรุปยอดและสถานะการผ่อน</div></div>
-        <button>Export Excel</button>
-      </div>
-      <div class="grid kpis">
-        <div class="card"><div class="kpi-title">ยอดขายรวม</div><div class="kpi-value">—</div></div>
-        <div class="card"><div class="kpi-title">รับชำระแล้ว</div><div class="kpi-value">—</div></div>
-        <div class="card"><div class="kpi-title">ยอดคงเหลือ</div><div class="kpi-value">—</div></div>
-        <div class="card"><div class="kpi-title">อัตราปิดยอด</div><div class="kpi-value">—</div></div>
-      </div>
-      <div class="split section">
-        <div class="card">
-          <h3 style="margin-top:0">ยอดรับรายเดือน</h3>
-          <div class="chart">
-            <div class="bar" style="height:45%"><span>พ.ค.</span></div>
-            <div class="bar" style="height:60%"><span>มิ.ย.</span></div>
-            <div class="bar" style="height:74%"><span>ก.ค.</span></div>
-            <div class="bar" style="height:80%"><span>ส.ค.</span></div>
-            <div class="bar" style="height:92%"><span>ก.ย.</span></div>
-            <div class="bar" style="height:70%"><span>ต.ค.</span></div>
-          </div>
-        </div>
-        <div class="card">
-          <h3 style="margin-top:0">สถานะลูกค้า</h3>
-          <dl id="reportCustomerStatus" class="status-summary"></dl>
+      <div class="report-header">
+        <div><h1>รายงานการเงิน</h1><p id="reportUpdated" class="muted" aria-live="polite">ยังไม่ได้โหลดข้อมูล</p></div>
+        <div class="report-tools">
+          <label class="summary-sr-only" for="reportRange">ช่วงเวลารายงาน</label><select id="reportRange" onchange="changeFinancialReportRange()"><option value="today">วันนี้</option><option value="yesterday">เมื่อวาน</option><option value="7">7 วันที่ผ่านมา</option><option value="30">30 วันที่ผ่านมา</option><option value="month" selected>เดือนนี้</option><option value="last-month">เดือนที่แล้ว</option><option value="year">ปีนี้</option><option value="custom">กำหนดช่วงเวลาเอง</option></select>
+          <div id="reportCustomRange" hidden><label>ตั้งแต่<input id="reportFrom" type="date" onchange="loadFinancialReport(true)"></label><label>ถึง<input id="reportTo" type="date" onchange="loadFinancialReport(true)"></label></div>
+          <button id="reportRefresh" type="button" class="report-icon" title="อัปเดตรายงาน" aria-label="อัปเดตรายงาน" onclick="loadFinancialReport(true)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-1l2 3M4 15l2 3a7 7 0 0 0 12-1"/></svg></button>
+          <div class="report-export"><button id="reportExport" type="button" class="report-icon" title="ส่งออกรายงาน" aria-label="ส่งออกรายงาน" aria-expanded="false" onclick="toggleFinancialReportExport()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-4-8 4-4 4 4M4 14v6h16v-6"/></svg></button><div id="reportExportMenu" hidden><button type="button" onclick="exportFinancialReport('xlsx')">Excel (.xlsx)</button><button type="button" onclick="exportFinancialReport('csv')">CSV (.csv)</button></div></div>
         </div>
       </div>
+      <p id="reportScope" class="report-scope muted">ยอดรับเงิน ดอกเบี้ย และส่วนลด: ในช่วงที่เลือก · ลูกหนี้และสถานะ: ณ วันสิ้นสุด · ต้นทุนและกำไรขั้นต้น: สัญญาที่เปิดในช่วง</p>
+      <div id="reportError" class="report-error" role="alert" hidden><span></span><button type="button" onclick="loadFinancialReport(true)">ลองอีกครั้ง</button></div>
+      <div id="financialReportContent" aria-busy="false">
+        <div id="reportKpis" class="report-kpis"></div>
+        <div class="report-charts">
+          <article class="card report-chart"><header><h2>แนวโน้มยอดรับชำระ</h2><span id="reportGrouping" class="muted"></span></header><div id="reportCashChart"></div></article>
+          <article class="card report-chart"><header><h2>ยอดสุทธิและยอดคงเหลือ</h2><span class="muted">สะสม ณ สิ้นช่วง</span></header><div id="reportBalanceChart"></div></article>
+          <article class="card report-chart"><header><h2>สถานะสัญญาผ่อน</h2><span class="muted">ณ วันสิ้นสุด</span></header><div id="reportStatusChart"></div></article>
+          <article class="card report-chart"><header><h2>ดอกเบี้ยและส่วนลด</h2><span class="muted">เฉพาะที่รับจริง / ให้จริง</span></header><div id="reportInterestChart"></div></article>
+          <article class="card report-chart"><header><h2>ช่องทางการรับเงิน</h2></header><div id="reportMethodChart"></div></article>
+          <article class="card report-chart"><header><h2>อันดับสินค้า</h2><select id="reportProductMetric" aria-label="จัดอันดับสินค้าตาม" onchange="loadFinancialReport(true)"><option value="contracts">จำนวนสัญญา</option><option value="cash">ยอดรับเงินจริง</option><option value="grossProfit">กำไรขั้นต้น</option></select></header><div id="reportProductChart"></div></article>
+        </div>
+      </div>
+      <div id="reportChartTooltip" class="report-tooltip" role="status" hidden></div>
+      <details id="reportProfitDetails" ontoggle="if(this.open)renderContractProfitReport()"><summary>รายละเอียดกำไรรายเครื่อง</summary>
       <section id="contractProfitReport" class="card section" aria-labelledby="profitTitle" hidden>
         <div class="topbar"><h2 id="profitTitle">กำไรรายเครื่อง</h2><button type="button" onclick="exportContractProfit()">ดาวน์โหลด Excel</button></div>
         <div id="profitKpis" class="profit-kpis" data-profit-private></div>
-        <div class="profit-filters"><input id="profitSearch" type="search" placeholder="รหัสลูกค้า ชื่อ สินค้า หรือสัญญา" aria-label="ค้นหากำไรรายเครื่อง" oninput="renderContractProfitReport()"><select id="profitStatus" aria-label="สถานะสัญญา" onchange="renderContractProfitReport()"><option value="">ทุกสถานะสัญญา</option><option value="active">กำลังผ่อน</option><option value="closed">ปิดยอดแล้ว</option><option value="review_required">รอตรวจสอบ</option></select><select id="profitRecovery" aria-label="สถานะคืนทุน" onchange="renderContractProfitReport()"><option value="">ทุกสถานะคืนทุน</option><option value="below">ยังไม่คืนทุน</option><option value="recovered">คืนทุนแล้ว</option><option value="above">รับเงินเกินต้นทุนแล้ว</option><option value="unknown">ไม่พบข้อมูลต้นทุน</option></select><label>เปิดสัญญาตั้งแต่<input id="profitFrom" type="date" onchange="renderContractProfitReport()"></label><label>ถึง<input id="profitTo" type="date" onchange="renderContractProfitReport()"></label><select id="profitSort" aria-label="เรียงรายงาน" onchange="renderContractProfitReport()"><option value="expectedProfit">กำไรมากไปน้อย</option><option value="totalCost">ต้นทุนมากไปน้อย</option><option value="cashRecovery">คืนทุนมากไปน้อย</option></select></div>
+        <div class="profit-filters"><input id="profitSearch" type="search" placeholder="รหัสลูกค้า ชื่อ สินค้า หรือสัญญา" aria-label="ค้นหากำไรรายเครื่อง" oninput="renderContractProfitReport()"><select id="profitStatus" aria-label="สถานะสัญญา" onchange="renderContractProfitReport()"><option value="">ทุกสถานะสัญญา</option><option value="active">กำลังผ่อน</option><option value="closed">ปิดยอดแล้ว</option><option value="review_required">รอตรวจสอบ</option></select><select id="profitRecovery" aria-label="สถานะคืนทุน" onchange="renderContractProfitReport()"><option value="">ทุกสถานะคืนทุน</option><option value="below">ยังไม่คืนทุน</option><option value="recovered">คืนทุนแล้ว</option><option value="above">รับเงินเกินต้นทุนแล้ว</option><option value="unknown">ไม่พบข้อมูลต้นทุน</option></select><select id="profitSort" aria-label="เรียงรายงาน" onchange="renderContractProfitReport()"><option value="expectedProfit">กำไรมากไปน้อย</option><option value="totalCost">ต้นทุนมากไปน้อย</option><option value="cashRecovery">คืนทุนมากไปน้อย</option></select></div>
         <p id="profitCount" class="muted" aria-live="polite"></p>
         <div class="table-wrap"><table class="profit-table"><thead><tr><th>ลูกค้า</th><th>สินค้า</th><th>ราคาผ่อน</th><th>ต้นทุน</th><th>เงินสดรับ</th><th>ยอดสุทธิ</th><th>% คืนทุน</th><th>กำไรคาดการณ์</th><th>จัดการ</th></tr></thead><tbody id="profitRows" data-profit-private></tbody></table></div>
       </section>
+      </details>
     </section>
 
     <section id="settings" class="page">
-      <div class="topbar"><div><h1>ตั้งค่า</h1><div class="muted">ตั้งค่าระบบและตัวเลือกพื้นฐาน</div></div></div>
-      <div class="card">
-        <div class="setting-row"><div><b>ชื่อร้าน / บริษัท</b><div class="muted">ใช้แสดงบนระบบและรายงาน</div></div><input value="My Installment Shop"></div>
-        <div class="setting-row"><div><b>รอบส่งยอดเริ่มต้น</b><div class="muted">ค่าเริ่มต้นตอนสร้างสัญญา</div></div><select><option>รายอาทิตย์</option><option>รายเดือน</option></select></div>
-        <div class="setting-row"><div><b>ยอดขั้นต่ำเริ่มต้น</b><div class="muted">บาท</div></div><input type="number" value="200"></div>
+      <div class="topbar"><h1>ตั้งค่า</h1></div>
+      <nav id="settingsBreadcrumb" class="breadcrumb" aria-label="เส้นทางตั้งค่า" hidden><button type="button" onclick="showSettingsSection()">ตั้งค่า</button><span aria-hidden="true">/</span><span id="settingsSectionTitle" aria-current="page"></span></nav>
+      <div id="settingsIndex" class="settings-index"></div>
+      <section id="settingsCompany" class="settings-panel" data-setting="company" hidden><h2>ข้อมูลบริษัท</h2><form id="companySettingsForm" onsubmit="saveCompanySettings(event)"><div class="field"><label for="companyName">ชื่อร้าน / บริษัท</label><input id="companyName" maxlength="200" required></div><div class="row"><button id="companySave" class="btn-primary" type="submit">บันทึก</button><button type="button" onclick="loadCompanySettings()">โหลดข้อมูลล่าสุด</button></div><p id="companySettingsStatus" role="status"></p></form></section>
+      <section id="settingsCodes" class="settings-panel" data-setting="codes" hidden>
         <form id="customerCodeSettingsForm" class="customer-code-settings" onsubmit="saveCustomerCodeSettings(event)"><h3>รหัสลูกค้า</h3><div class="setting-row"><span>รหัสแนะนำถัดไป</span><strong id="customerCodeSuggestion">—</strong></div><div class="setting-row"><label for="customerCodeNext">Running Number</label><input id="customerCodeNext" type="text" inputmode="numeric" pattern="[0-9]{1,30}" maxlength="30" required aria-describedby="customerCodeSettingsStatus"></div><div class="row"><p id="customerCodeSettingsStatus" class="muted" role="status"></p><button id="customerCodeSave" type="submit" class="btn-primary">บันทึก</button></div></form>
-        <div class="setting-row"><div><b>สำรองข้อมูล</b><div class="muted">ดาวน์โหลดข้อมูลทั้งหมด</div></div><button type="button" onclick="downloadBackendBackup()">ดาวน์โหลด Backup</button></div>
-      </div>
-      <section class="card section document-template-settings" aria-labelledby="documentTemplatesTitle">
+      </section>
+      <section id="settingsBackup" class="settings-panel" data-setting="backup" hidden><h2>สำรองและย้ายข้อมูล</h2><div class="setting-row"><span>ดาวน์โหลดข้อมูลทั้งหมด</span><button type="button" onclick="downloadBackendBackup()">ดาวน์โหลด Backup</button></div><div id="settingsImportControls" class="row"></div></section>
+      <section id="settingsMethods" class="settings-panel" data-setting="methods" hidden><h2>ช่องทางการชำระเงิน</h2><ul id="settingsMethodList" class="settings-method-list"></ul><form id="settingsMethodForm" onsubmit="saveSettingsPaymentMethod(event)"><div class="field"><label for="settingsMethodName">เพิ่มช่องทางการชำระเงิน</label><input id="settingsMethodName" maxlength="100" required></div><button id="settingsMethodSave" type="submit" class="btn-primary">เพิ่มรายการ</button><p id="settingsMethodStatus" role="status"></p></form></section>
+      <section id="settingsUsers" class="settings-panel" data-setting="users" hidden><h2>จัดการผู้ใช้งาน</h2><p class="muted">กำหนดบทบาทของผู้ใช้ผ่านแบบฟอร์มเดิม</p></section>
+      <section id="settingsAudit" class="settings-panel" data-setting="audit" hidden><div class="topbar"><h2>ประวัติการใช้งาน</h2><button type="button" onclick="loadBackendAudit()">โหลดข้อมูลล่าสุด</button></div></section>
+      <section id="settingsTemplates" class="settings-panel document-template-settings" data-setting="templates" aria-labelledby="documentTemplatesTitle" hidden>
         <div class="topbar"><h2 id="documentTemplatesTitle">เทมเพลตเอกสาร</h2><button type="button" class="btn-primary" onclick="editDocumentTemplate()">+ เพิ่มเทมเพลต</button></div>
-        <p class="muted">เทมเพลตและเวอร์ชันเก็บในหน่วยความจำ รีโหลดแล้วกลับค่าเริ่มต้น</p>
+        <p class="muted">แก้ไขโดยสร้างเวอร์ชันใหม่ สัญญาเดิมยังใช้ Snapshot เดิม</p>
         <div id="documentTemplateList"></div>
         <form id="documentTemplateForm" class="form-grid" onsubmit="saveDocumentTemplate(event)" hidden>
           <div id="documentTemplateVersionField" class="field full" hidden><label for="documentTemplateVersion">ต้นแบบเวอร์ชัน</label><select id="documentTemplateVersion" onchange="loadDocumentTemplateVersion()"></select></div>
@@ -826,7 +829,6 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
     <div class="field"><label for="backendPassword">รหัสผ่าน</label><div class="login-password-input"><input id="backendPassword" type="password" required autocomplete="current-password"><button id="backendPasswordToggle" type="button" onclick="toggleBackendPassword()" aria-label="แสดงรหัสผ่าน" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
     <p id="backendLoginError" role="alert"></p><button id="backendLoginButton" type="submit" class="btn-primary">เข้าสู่ระบบ</button><a id="backendForgotLink" href="forgot-password.html" class="auth-text-link">ลืมรหัสผ่าน?</a>
   </form>
-  <section id="backendRestorePanel" class="auth-box" hidden aria-label="ตรวจสอบ Session"><p id="backendRestoreStatus" role="status">กำลังตรวจสอบการเข้าสู่ระบบ…</p><button type="button" onclick="initializeBackend()">ลองเชื่อมต่อใหม่</button></section>
   <section id="backendForgotPasswordPanel" class="auth-box" hidden aria-label="Forgot password"></section>
 </div>
 <div id="sidebarTooltip" class="sidebar-tooltip" role="tooltip" hidden></div>
@@ -912,6 +914,7 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
 <script src="forgot-password.js"></script>
 <script src="editable-interest.js"></script>
 <script src="contract-financial-ui.js"></script>
+<script src="financial-dashboard.js" onerror="document.getElementById('reportError').hidden=false;document.querySelector('#reportError span').textContent='โหลดส่วนแสดงรายงานไม่สำเร็จ กรุณาโหลดหน้าใหม่';document.querySelectorAll('#reportRange,#reportProductMetric,#reportFrom,#reportTo,#reportRefresh,#reportExport').forEach(function(field){field.disabled=true});document.querySelector('#reportError button').onclick=function(){location.reload()}"></script>
 <script src="transaction-management.js"></script>
 <script src="overdue-overrides-ui.js"></script>
 <script src="payment-behavior-ui.js"></script>

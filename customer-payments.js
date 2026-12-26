@@ -366,12 +366,12 @@ function handlePaymentMethodSelection(){
     select.value=select.dataset.previousValue||'';el('paymentMethodEditor').hidden=false;el('newPaymentMethod').focus();
   }else{select.dataset.previousValue=select.value;hidePaymentMethodEditor();}
 }
-function addPaymentMethod(){
-  const label=el('newPaymentMethod').value.trim();if(!label){el('newPaymentMethodError').textContent='กรุณากรอกชื่อช่องทางการชำระ';el('newPaymentMethod').focus();return;}
+function addPaymentMethod(options={}){
+  const label=String(options.settings?options.label:el('newPaymentMethod').value).trim();if(!label||label.length>100){el(options.settings?'settingsMethodStatus':'newPaymentMethodError').textContent='กรุณากรอกชื่อช่องทางการชำระไม่เกิน 100 ตัวอักษร';el(options.settings?'settingsMethodName':'newPaymentMethod').focus();return;}
   const existing=Object.entries(paymentMethodLabels).find(([,value])=>value.toLocaleLowerCase()===label.toLocaleLowerCase());
   const id=existing?.[0]||'method'+String(++paymentMethodSequence).padStart(3,'0');
   if(!existing)paymentMethodLabels[id]=label;
-  populatePaymentMethods(id);populatePaymentMethodFilter();hidePaymentMethodEditor();el('paymentMethodError').textContent='';el('paymentMethod').removeAttribute('aria-invalid');el('paymentMethod').focus();
+  populatePaymentMethods(id);populatePaymentMethodFilter();if(!options.settings){hidePaymentMethodEditor();el('paymentMethodError').textContent='';el('paymentMethod').removeAttribute('aria-invalid');el('paymentMethod').focus();}return id;
 }
 function clearPaymentErrors(){
   ['Date','Time','Amount','Method','Note'].forEach(key=>{el('payment'+key+'Error').textContent='';el('payment'+key).removeAttribute('aria-invalid');});el('paymentError').textContent='';
@@ -558,11 +558,11 @@ function savePayment(event){
 function renderPaymentRows(){
   const table=document.querySelector('#payments table');if(!table.parentElement.classList.contains('table-wrap')){const wrap=document.createElement('div');wrap.className='table-wrap';table.before(wrap);wrap.append(table);}
   const search=el('paymentSearch').value.trim().toLocaleLowerCase(),date=el('paymentDateFilter').value,method=el('paymentMethodFilter').value,type=el('transactionTypeFilter').value;
-  const sorted=[...transactions].sort(compareTransactionDates);
-  document.querySelector('#payments table tbody').innerHTML=sorted.filter(t=>{
-    const customer=customers.find(c=>c.id===t.customer_id);
-    return (!date||t.transaction_date===date)&&(!method||t.payment_method===method)&&(!type||t.transaction_type===type)&&[t.customer_id,customer?.name,t.id,t.contract_id,transactionNotes(t)].some(v=>String(v||'').toLocaleLowerCase().includes(search));
-  }).map(t=>`<tr data-transaction-id="${t.id}" data-payment-id="${t.id}"><td>${transactionDateMarkup(t)}</td><td>${transactionBadge(t)}</td><td>${t.customer_id}</td><td>${escapeHtml(customers.find(c=>c.id===t.customer_id)?.name||'-')}</td><td>#${t.contract_id}</td><td>฿${money(t.transaction_type==='payment'?transactionPrincipal(t):t.amount)}</td><td>${t.transaction_type==='payment'&&t.interest_amount>0?'฿'+money(t.interest_amount):'—'}</td><td>฿${money(t.principal_remaining_after||0)}</td><td>${t.transaction_type!=='payment'?'-':escapeHtml(paymentMethodLabels[t.payment_method]||t.channel)}</td><td class="multiline">${escapeHtml(transactionNotes(t)||'-')}</td><td>${transactionActionsMarkup(t)}</td></tr>`).join('')||'<tr><td colspan="11" class="muted">ไม่พบรายการ</td></tr>';
+  const sorted=contracts.flatMap(c=>buildTransactionDisplayRows(c.id)).filter(row=>['payment','interest','discount','promotion','interest_waiver'].includes(row.rowType)).sort(TransactionDisplayCore.compare);
+  document.querySelector('#payments table tbody').innerHTML=sorted.filter(row=>{
+    const t=row.transaction,customer=customers.find(c=>c.id===t.customer_id);
+    return (!date||row.dateTime.slice(0,10)===date)&&(!method||row.paymentMethod===(paymentMethodLabels[method]||method))&&(!type||(row.rowType==='promotion'?'discount':row.rowType)===type)&&[t.customer_id,customer?.name,t.id,t.contract_id,row.note,transactionNotes(t)].some(v=>String(v||'').toLocaleLowerCase().includes(search));
+  }).map(row=>{const t=row.transaction,fee=row.rowType==='interest',label={payment:'ชำระเงิน',interest:'ดอกเบี้ย',discount:'ส่วนลด',promotion:'โปรโมชั่น',interest_waiver:'ยกเว้นดอกเบี้ย'}[row.rowType];return `<tr tabindex="0" data-display-detail="${escapeHtml(row.id)}" data-transaction-id="${escapeHtml(t.id)}" data-payment-id="${escapeHtml(fee?row.id:t.id)}"><td>${transactionDateMarkup({...t,transaction_date:row.dateTime.slice(0,10),transaction_time:row.dateTime.slice(11)})}</td><td><span class="badge ${row.rowType==='payment'?'green':'amber'}">${label}</span></td><td>${escapeHtml(t.customer_id||'')}</td><td>${escapeHtml(customers.find(c=>c.id===t.customer_id)?.name||'-')}</td><td>#${escapeHtml(t.contract_id)}</td><td>${fee?'—':'฿'+money(row.rowType==='payment'?transactionPrincipal(t):t.amount)}</td><td>${fee?money(row.displayAmount):t.transaction_type==='payment'&&t.interest_amount>0?'฿'+money(t.interest_amount):'—'}</td><td>฿${money(row.balanceAfter)}</td><td>${escapeHtml(row.paymentMethod)}</td><td class="multiline">${escapeHtml(fee?row.note:transactionNotes(t))}</td><td>${displayTransactionActions(row)}</td></tr>`;}).join('')||'<tr><td colspan="11" class="muted">ไม่พบรายการ</td></tr>';
   renderFinancialOverview();
 }
 function syncPaymentTypeSegments(){
@@ -717,25 +717,6 @@ function renderFinancialOverview(){
   const week=formatDateInput(weekDate),values=document.querySelectorAll('#payments .kpi-value');
   [t=>t.transaction_date===today,t=>t.transaction_date>=week&&t.transaction_date<=today,t=>t.transaction_date.startsWith(month)&&t.transaction_date<=today].forEach((predicate,index)=>values[index].textContent='฿'+money(transactionSum('payment',predicate)));
   values[3].textContent=transactions.filter(t=>t.transaction_date===today).length;
-  const dashboard=document.querySelectorAll('#dashboard .kpi-value');dashboard[0].textContent=customers.length;dashboard[1].textContent=customers.filter(c=>getCustomerBalance(c.id)>0).length;
-  dashboard[2].textContent='฿'+money(transactionSum('payment',t=>t.transaction_date===today));dashboard[3].textContent='฿'+money(transactionSum('payment',t=>t.transaction_date.startsWith(month)&&t.transaction_date<=today));
-  const reports=document.querySelectorAll('#reports .kpi-value');reports[0].textContent='฿'+money(contracts.reduce((sum,c)=>sum+moneyCents(c.sale_price),0)/100);reports[1].textContent='฿'+money(transactionSum('payment'));reports[2].textContent='฿'+money(contracts.reduce((sum,c)=>sum+moneyCents(getContractBalance(c)),0)/100);reports[3].textContent=(contracts.length?contracts.filter(c=>c.status==='closed').length/contracts.length*100:0).toFixed(0)+'%';
-  for(const page of ['dashboard','reports','payments']){
-    let grid=el(page).querySelector('.financial-totals');if(!grid){grid=document.createElement('div');grid.className='grid kpis financial-totals';el(page).querySelector('.grid.kpis').after(grid);}
-    grid.innerHTML=[['เงินจริงที่รับ',transactionSum('payment'),'received'],['ส่วนลดรวม',transactionSum('discount'),'discount'],['ยอดตัดจากสัญญารวม',contracts.reduce((sum,c)=>sum+moneyCents(getContractReduction(c.id)),0)/100,'reduction']].map(([label,value,key])=>`<div class="card"><div class="kpi-title">${label}</div><div class="kpi-value" data-financial="${key}">฿${money(value)}</div></div>`).join('');
-    if(typeof crmBackend!=='undefined'&&crmBackend.authenticated){
-      const actual=transactions.filter(t=>t.transaction_type==='payment'),principal=actual.reduce((s,t)=>s+moneyCents(transactionPrincipal(t)),0)/100,interest=actual.reduce((s,t)=>s+moneyCents(t.interest_amount||0),0)/100;
-      const due=contracts.reduce((s,c)=>s+moneyCents(calculateInterestAccount(c,today).outstanding),0)/100;
-      grid.innerHTML=[['เงินต้นรับจริง',principal,'principal_received'],['ดอกเบี้ยรับจริง',interest,'interest_received'],['รายรับรวม',transactionSum('payment'),'received'],['ดอกเบี้ยค้างรับ',due,'interest_receivable'],['ยกเว้นดอกเบี้ย',transactionSum('interest_waiver'),'interest_waived'],['เงินต้นคงเหลือ',contracts.reduce((s,c)=>s+moneyCents(getContractBalance(c)),0)/100,'principal_remaining']].map(([label,value,key])=>`<div class="card"><div class="kpi-title">${label}</div><div class="kpi-value" data-financial="${key}">฿${money(value)}</div></div>`).join('');
-    }
-  }
-  // Chart heights also use real cash only; discounts do not become revenue.
-  for(const page of ['dashboard','reports']){
-    const bars=[...el(page).querySelectorAll('.chart .bar')];
-    const series=bars.map((bar,index)=>{const date=new Date(today+'T00:00:00');if(page==='dashboard')date.setDate(date.getDate()-(bars.length-1-index));else{date.setDate(1);date.setMonth(date.getMonth()-(bars.length-1-index));}const key=formatDateInput(date);bar.querySelector('span').textContent=page==='dashboard'?displayDate(key).slice(0,5):key.slice(0,7);return transactionSum('payment',t=>page==='dashboard'?t.transaction_date===key:t.transaction_date.slice(0,7)===key.slice(0,7));});
-    const max=Math.max(1,...series);bars.forEach((bar,index)=>{bar.style.height=(series[index]/max*90)+'%';bar.title='เงินจริงที่รับ ฿'+money(series[index]);});
-    renderPaymentTrend(el(page).querySelector('.chart'),series,bars.map(bar=>bar.querySelector('span').textContent));
-  }
   renderDashboardFollowUp(today);
 }
 function renderPaymentTrend(chart,series,labels){
@@ -752,14 +733,20 @@ function renderDashboardFollowUp(today){
   const target=el('dashboardFollowUp');if(!target)return;
   const overdue=contracts.filter(c=>installmentState(c,today).status==='overdue');
   const due=contracts.filter(c=>installmentState(c,today).status==='due');
+  const activeContracts=contracts.filter(c=>contractPayableBalance(c)>0),targetFor=c=>typeof PaymentBehaviorCore!=='undefined'?PaymentBehaviorCore.handoverTarget(c):null;
+  const eligible=activeContracts.filter(c=>targetFor(c)!==null),ready=eligible.filter(c=>calculateContractFinancials(c.id).netProgress>=targetFor(c));
+  const overview=document.querySelectorAll('#dashboard .kpi-value');
+  overview[0].textContent='฿'+money(transactionSum('payment',t=>t.transaction_date===today));overview[1].textContent=new Set(due.map(c=>c.customer_id)).size;overview[2].textContent=new Set(overdue.map(c=>c.customer_id)).size;overview[3].textContent=activeContracts.length;
+  el('overviewHandover').textContent=eligible.length?ready.length:'—';el('overviewHandover').title=eligible.length?'ตามเกณฑ์ที่ระบุในสัญญา':'ยังไม่ได้กำหนดเกณฑ์รับเครื่องในสัญญา';
+  el('dashboardHandover').innerHTML=ready.slice(0,5).map(c=>{const customer=customers.find(item=>item.id===c.customer_id);return `<div class="follow-up-item"><div><button type="button" data-dashboard-customer="${escapeHtml(c.customer_id)}">${escapeHtml(customer?.name||c.customer_id)}</button><div class="follow-up-meta">${escapeHtml(c.product_name)}</div></div><span class="badge green">${calculateContractFinancials(c.id).netProgress.toFixed(1)}%</span></div>`;}).join('')||'<p class="muted">'+(eligible.length?'ไม่มีลูกค้าถึงเกณฑ์รับเครื่อง':'ยังไม่ได้กำหนดเกณฑ์รับเครื่องในสัญญา')+'</p>';
   const list=[...overdue,...due].sort((a,b)=>(a.next_due_date||'').localeCompare(b.next_due_date||'')).slice(0,5);
   target.innerHTML=list.map(c=>{const customer=customers.find(customer=>customer.id===c.customer_id),state=installmentState(c,today);return `<div class="follow-up-item"><div><button type="button" data-dashboard-customer="${escapeHtml(c.customer_id)}">${escapeHtml(customer?.name||c.customer_id)}</button><div class="follow-up-meta">${escapeHtml(c.product_name)} · ${displayDate(c.next_due_date)}</div></div><span class="badge ${state.status==='overdue'?'red':'amber'}">${state.status==='overdue'?'เกินกำหนด':'วันนี้'}</span></div>`;}).join('')||'<p class="muted">ไม่มีรายการที่ต้องติดตามวันนี้</p>';
   const active=contracts.filter(c=>contractPayableBalance(c)>0).length;
   el('dashboardContractStatus').innerHTML=`<div><dt>สัญญาที่กำลังผ่อน</dt><dd>${active} สัญญา</dd></div><div><dt>สัญญาปิดยอดแล้ว</dt><dd>${contracts.length-active} สัญญา</dd></div><div><dt>เงินต้นคงเหลือรวม</dt><dd>฿${money(contracts.reduce((sum,c)=>sum+moneyCents(getContractBalance(c)),0)/100)}</dd></div>`;
   const lateCustomers=new Set(overdue.map(c=>c.customer_id));
-  el('reportCustomerStatus').innerHTML=[['กำลังผ่อน',customers.filter(c=>customerPayableBalance(c.id)>0).length],['ปิดยอดแล้ว',customers.filter(c=>customerContracts(c.id).length&&customerPayableBalance(c.id)<=0).length],['เกินกำหนด',lateCustomers.size]].map(([label,count])=>`<div><dt>${label}</dt><dd>${count} ราย</dd></div>`).join('');
+
 }
-el('dashboardFollowUp')?.addEventListener('click',event=>{const button=event.target.closest('[data-dashboard-customer]');if(button)showCustomerProfile(button.dataset.dashboardCustomer);});
+for(const id of ['dashboardFollowUp','dashboardHandover'])el(id)?.addEventListener('click',event=>{const button=event.target.closest('[data-dashboard-customer]');if(button)showCustomerProfile(button.dataset.dashboardCustomer);});
 
 // Presentation only: the original note input, required state and validator stay in place.
 (function initializePaymentNoteDisclosure(){
