@@ -1,8 +1,12 @@
 // Transactions are the source of balances; payment totals include actual cash only.
 const paymentMethodLabels={transfer:'โอนเงิน',cash:'เงินสด',other:'อื่น ๆ'};
 let visibleProfileCustomerId=null,visibleContractDetailId=null,customerHistoryContractId='',editingCustomerId=null;
-let paymentCustomerId=null,customerMenuId=null,customerMenuTrigger=null;
+let paymentCustomerId=null;
 let paymentMethodSequence=0,editingContractId=null,editingContractDrafts=new Map();
+const customerDeleteState={generation:0,customerId:null,check:null,confirming:false,busy:false,key:null,body:null};
+const customerRestoreState={id:null,busy:false,key:null,body:null,generation:0};
+let customerEditSaving=false,customerEditRevision=null,customerEditRequest=null,editedProductGeneration=0;
+const editedProductDrafts=new Map();
 let editingTransactionId=null,pendingDeleteTransactionId=null;
 let quickPaymentState=null,paymentSaving=false;
 const quickAmountHistoryCache=new Map();
@@ -24,13 +28,13 @@ function contractLedgerFinancial(contractId){
 }
 function calculateContractFinancials(contractId){
   const date=todayBangkok(),signature=JSON.stringify(contracts.map(c=>[c.id,c.sale_price,c.cost_snapshot,c.interest_accounting_mode,c.interest_policy_history]));if(!contractFinancialCache||contractFinancialCache.version!==contractFinancialVersion||contractFinancialCache.date!==date||contractFinancialCache.signature!==signature||contractFinancialCache.count!==transactions.length){
-    const rows=ContractFinancialCore.aggregate(contracts,transactions,(c,ledger)=>{const a=calculateInterestAccount(c,date,ledger);return {outstanding_cents:moneyCents(a.outstanding||0),collectible:a.collection_enabled};});contractFinancialCache={version:contractFinancialVersion,date,signature,count:transactions.length,rows};
+    const rows=ContractFinancialCore.aggregate(contracts,transactions,(c,ledger)=>{const a=calculateInterestAccount(c,date,ledger);return {outstanding_cents:moneyCents(a.outstanding||0),collectible:a.collection_enabled,as_of:date};});contractFinancialCache={version:contractFinancialVersion,date,signature,count:transactions.length,rows};
   }
   return contractFinancialCache.rows.get(contractId)||null;
 }
 function getContractPaid(id){return contractLedgerFinancial(id)?.principalPaid||0;}
 function getContractDiscount(id){return contractLedgerFinancial(id)?.totalDiscount||0;}
-function getContractReduction(id){return (moneyCents(getContractPaid(id))+moneyCents(getContractDiscount(id)))/100;}
+function getContractReduction(id){return contractLedgerFinancial(id)?.netAmount||0;}
 function getContractBalance(contract){return (moneyCents(contract.sale_price)-moneyCents(getContractReduction(contract.id)))/100;}
 function getCustomerBalance(id){return contracts.filter(c=>c.customer_id===id).reduce((sum,c)=>sum+moneyCents(getContractBalance(c)),0)/100;}
 function calculatePaymentMilestones(contract,targets=paymentMilestoneConfig.targets){
@@ -46,7 +50,7 @@ function paymentMilestoneButton(customerId,contractId,iconOnly=false){
 function openPaymentMilestone(customerId,contractId=null){
   const customer=customers.find(c=>c.id===customerId),list=customerContracts(customerId);
   if(!customer||!list.length)return;
-  closeCustomerMenu();paymentMilestoneCustomerId=customerId;
+  paymentMilestoneCustomerId=customerId;
   el('milestoneCustomer').textContent=`${customer.name} · #${customer.id}`;
   const select=el('milestoneContract');select.replaceChildren();
   list.forEach(c=>select.add(new Option(`#${c.id} · ${c.product_name}`,c.id)));
@@ -63,7 +67,7 @@ function renderPaymentMilestone(){
   el('milestoneProgressFill').style.width=data.progressWidth+'%';
   el('milestoneProgress').setAttribute('aria-valuenow',data.progressWidth.toFixed(1));el('milestoneProgress').setAttribute('aria-valuetext',data.progress.toFixed(1)+'%');el('milestoneProgress').title=ContractFinancialCore.progressDescription;
   el('milestonePercent').textContent=data.progress.toFixed(1)+'%';
-  el('milestoneRows').innerHTML=data.rows.map(row=>`<tr class="${row.reached?'milestone-reached':row.isNext?'milestone-next':''}"><td>${money(row.percent)}%</td><td>฿${money(row.targetAmount)}</td><td>฿${money(row.targetBalance)}</td><td><strong>${row.reached?'ถึงแล้ว':'฿'+money(row.additionalPayment)}</strong>${row.attainable?'':'<span class="milestone-unreachable">ไม่สามารถถึงเป้าหมายด้วยการชำระเงินจริงเพิ่มได้</span>'}</td></tr>`).join('')||`<tr><td colspan="4" class="muted">${data.valid?'ยังไม่ได้กำหนดเป้าหมาย':'ไม่สามารถคำนวณได้ เนื่องจากราคาที่ผ่อนต้องมากกว่า 0'}</td></tr>`;
+  el('milestoneRows').innerHTML=data.rows.map(row=>`<tr class="${row.isHighestReached?'milestone-next':''}"><td>${money(row.percent)}%</td><td><strong class="${row.reached?'milestone-reached':''}">${row.reached?'ถึงแล้ว':'฿'+money(row.additionalPayment)}</strong>${row.attainable?'':'<span class="milestone-unreachable">ไม่สามารถถึงเป้าหมายด้วยการชำระเงินจริงเพิ่มได้</span>'}</td><td>฿${money(row.targetBalance)}</td></tr>`).join('')||`<tr><td colspan="3" class="muted">${data.valid?'ยังไม่ได้กำหนดเป้าหมาย':'ไม่สามารถคำนวณได้ เนื่องจากราคาที่ผ่อนต้องมากกว่า 0'}</td></tr>`;
 }
 function customerContracts(id,openOnly=false){
   return contracts.filter(c=>c.customer_id===id&&(!openOnly||contractPayableBalance(c)>0))
@@ -112,7 +116,7 @@ function customerInstallmentTotals(list){
 }
 function customerFollowUpRows(search='',status='',due='due',today=todayBangkok()){
   const keyword=search.trim().toLocaleLowerCase();
-  return customers.map(customer=>{
+  return customers.filter(customer=>!customer.deletedAt).map(customer=>{
     const list=customerContracts(customer.id),open=list.filter(c=>contractPayableBalance(c)>0||c.status==='review_required');
     const relevant=open.filter(c=>matchesCustomerDue(c,due,today));
     const current=(due==='all'?open:relevant).sort((a,b)=>(customerDueDate(a)||'9999-12-31').localeCompare(customerDueDate(b)||'9999-12-31')||a.id.localeCompare(b.id))[0]||list[0];
@@ -138,7 +142,7 @@ function customerDueCellMarkup(date,overdueDays,missedDays,dueLabel){
   return `<time datetime="${date}" class="${overdueDays?'customer-date-overdue':''}">${displayDate(date)}</time>${overdueDays&&missedDays?`<div class="customer-row-meta customer-due-meta"><span class="customer-overdue">ขาดส่ง ${missedDays} วัน</span></div>`:''}`;
 }
 function renderCustomerRows(){
-  closeCustomerMenu();
+  if(el('archivedCustomersButton'))el('archivedCustomersButton').hidden=!(typeof backendActive==='function'&&backendActive()&&crmBackend.user?.role==='admin');
   const search=el('customerSearch').value.trim().toLocaleLowerCase(),status=el('customerStatusFilter').value;
   const due=el('customerDueFilter').value||'due',today=todayBangkok();
   const matches=customerFollowUpRows(search,status,due,today);
@@ -234,11 +238,11 @@ function filterCustomerPaymentHistory(contractId=customerHistoryContractId){
   const button=el('customerHistorySummary');if(button){button.disabled=!selected;button.dataset.summaryContract=selected?.id||'';}
 }
 function showCustomerProfile(id,scroll=true){
-  const customer=customers.find(c=>c.id===id);if(!customer)return;
+  const customer=customers.find(c=>c.id===id);if(!customer)return;if(customer.deletedAt){if(visibleProfileCustomerId===id)hideProfile();return;}
   if(visibleProfileCustomerId!==id)customerHistoryContractId='';visibleProfileCustomerId=id;
   const list=customerContracts(id),balance=getCustomerBalance(id);
   if(!list.some(c=>c.id===customerHistoryContractId))customerHistoryContractId=list.length===1?list[0].id:'';
-  el('profileBlock').innerHTML=`<nav class="breadcrumb" aria-label="Breadcrumb"><button onclick="hideProfile()">ลูกค้า</button><span>›</span><span>${escapeHtml(customer.name)}</span></nav><div class="topbar"><div><h1>${escapeHtml(customer.name)}</h1><div class="row"><span class="muted">#${customer.id}</span><span class="badge ${customerPayableBalance(id)>0?'green':list.some(c=>c.status==='review_required')?'amber':'gray'}">${customerPayableBalance(id)>0?'กำลังผ่อน':list.some(c=>c.status==='review_required')?'รอตรวจสอบ':list.length?'ปิดยอดแล้ว':'ยังไม่มีสินค้าผ่อน'}</span></div></div><div class="detail-actions"><button class="kebab" data-customer-menu="${id}" aria-label="จัดการข้อมูลลูกค้า" aria-haspopup="menu" aria-controls="customerActionMenu" aria-expanded="false">⋮</button><button onclick="hideProfile()">← กลับ</button></div></div><div class="card section customer-identity-card"><div class="topbar"><h3 style="margin:0">ข้อมูลลูกค้า</h3><button onclick="openEditCustomer('${id}')">แก้ไขข้อมูล</button></div><dl class="detail-customer-info"><div><dt>ชื่อ-นามสกุล</dt><dd>${escapeHtml(customer.name)}</dd></div><div><dt>รหัสลูกค้า</dt><dd>#${id}</dd></div><div><dt>เบอร์ติดต่อ</dt><dd>${escapeHtml(customer.phone||'-')}</dd></div><div><dt>อายุ</dt><dd>${customer.age??'-'}</dd></div><div><dt>สัญชาติ</dt><dd>${escapeHtml(customer.nationality||'-')}</dd></div></dl></div><section class="section"><h2>สินค้าผ่อน</h2><div class="detail-contracts">${list.map(c=>contractCardMarkup(c,true,true)).join('')||`<div class="card empty-state"><p>ยังไม่มีสินค้าผ่อน</p><button class="btn-primary" onclick="openContract('${id}')">+ เพิ่มสินค้าผ่อน</button></div>`}</div></section><section class="card section">${paymentHistoryHeader('ประวัติรายการ',id,customerHistoryContractId,true)}${paymentHistoryTable('customerPaymentHistoryRows')}</section>`;
+  el('profileBlock').innerHTML=`<nav class="breadcrumb" aria-label="Breadcrumb"><button onclick="hideProfile()">ลูกค้า</button><span>›</span><span>${escapeHtml(customer.name)}</span></nav><div class="topbar"><div><h1>${escapeHtml(customer.name)}</h1><div class="row"><span class="muted">#${customer.id}</span><span class="badge ${customerPayableBalance(id)>0?'green':list.some(c=>c.status==='review_required')?'amber':'gray'}">${customerPayableBalance(id)>0?'กำลังผ่อน':list.some(c=>c.status==='review_required')?'รอตรวจสอบ':list.length?'ปิดยอดแล้ว':'ยังไม่มีสินค้าผ่อน'}</span></div></div><div class="detail-actions"><button onclick="hideProfile()">← กลับ</button></div></div><div class="card section customer-identity-card"><div class="topbar"><h3 style="margin:0">ข้อมูลลูกค้า</h3><button type="button" class="customer-edit-button" data-customer-detail-edit onclick="openEditCustomer('${id}')" ${typeof backendActive==='function'&&backendActive()&&!backendCan('payments')?'hidden':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m18 2 4 4-14 14-6 2 2-6Z"/><path d="m14.5 5.5 4 4"/></svg>แก้ไขข้อมูล</button></div><dl class="detail-customer-info"><div><dt>ชื่อ-นามสกุล</dt><dd>${escapeHtml(customer.name)}</dd></div><div><dt>รหัสลูกค้า</dt><dd>#${id}</dd></div><div><dt>เบอร์ติดต่อ</dt><dd>${escapeHtml(customer.phone||'-')}</dd></div><div><dt>อายุ</dt><dd>${customer.age??'-'}</dd></div><div><dt>สัญชาติ</dt><dd>${escapeHtml(customer.nationality||'-')}</dd></div></dl></div><section class="section customer-contracts-section"><h2>สินค้าผ่อน</h2><div class="detail-contracts">${list.map(c=>contractCardMarkup(c,true,true)).join('')||`<div class="card empty-state"><p>ยังไม่มีสินค้าผ่อน</p><button class="btn-primary" onclick="openContract('${id}')">+ เพิ่มสินค้าผ่อน</button></div>`}</div></section><section class="card section customer-history-section">${paymentHistoryHeader('ประวัติรายการ',id,customerHistoryContractId,true)}${paymentHistoryTable('customerPaymentHistoryRows')}</section>`;
   filterCustomerPaymentHistory();
   if(scroll){visibleContractDetailId=null;go('customerDetail');}
 }
@@ -250,53 +254,71 @@ function showContractDetails(id,scroll=true){
   el('contractPaymentHistoryRows').innerHTML=paymentHistoryMarkup(c.customer_id,id);
   if(scroll)go('contractDetail');
 }
-function closeCustomerMenu(restoreFocus=false){
-  const menu=el('customerActionMenu');menu.hidden=true;
-  if(customerMenuTrigger){customerMenuTrigger.setAttribute('aria-expanded','false');if(restoreFocus&&customerMenuTrigger.isConnected)customerMenuTrigger.focus();}
-  customerMenuId=null;
-}
-function toggleCustomerMenu(button){
-  const same=customerMenuId===button.dataset.customerMenu&&!el('customerActionMenu').hidden;
-  closeCustomerMenu();closeProductMenu();closePriceMenu();if(same)return;
-  customerMenuId=button.dataset.customerMenu;customerMenuTrigger=button;
-  const menu=el('customerActionMenu'),detail=!!button.closest('#customerDetail');
-  menu.querySelector('[data-customer-action="edit"]').textContent=detail?'แก้ไขข้อมูลลูกค้า':'แก้ไขข้อมูล';
-  menu.hidden=false;button.setAttribute('aria-expanded','true');
-  const rect=button.getBoundingClientRect(),top=rect.bottom+menu.offsetHeight+8>innerHeight?rect.top-menu.offsetHeight-4:rect.bottom+4;
-  menu.style.left=Math.max(8,Math.min(rect.right-menu.offsetWidth,innerWidth-menu.offsetWidth-8))+'px';
-  menu.style.top=Math.max(8,Math.min(top,innerHeight-menu.offsetHeight-8))+'px';menu.querySelector('button:not([hidden])').focus();
-}
-el('profileBlock').addEventListener('click',e=>{const menu=e.target.closest('[data-customer-menu]');if(menu)toggleCustomerMenu(menu);});
 el('customerRows').addEventListener('click',e=>{
   const quick=e.target.closest('[data-quick-payment]');if(quick&&!quick.disabled){quick.focus();openQuickPayment(quick.dataset.quickPayment,quick.dataset.quickContract);return;}
-  const view=e.target.closest('[data-view-customer]');if(view){view.focus();closeCustomerMenu();showCustomerProfile(view.dataset.viewCustomer);}
-  const edit=e.target.closest('[data-edit-customer]');if(edit){edit.focus();closeCustomerMenu();openEditCustomer(edit.dataset.editCustomer);}
+  const view=e.target.closest('[data-view-customer]');if(view){view.focus();showCustomerProfile(view.dataset.viewCustomer);}
+  const edit=e.target.closest('[data-edit-customer]');if(edit){edit.focus();openEditCustomer(edit.dataset.editCustomer);}
 });
-el('customerActionMenu').addEventListener('click',e=>{
-  const button=e.target.closest('[data-customer-action]');if(!button||!customerMenuId)return;
-  const id=customerMenuId;closeCustomerMenu(true);
-  if(button.dataset.customerAction==='edit')openEditCustomer(id);
-});
-document.addEventListener('click',e=>{if(!el('customerActionMenu').contains(e.target)&&!e.target.closest('[data-customer-menu]'))closeCustomerMenu();});
-el('customerActionMenu').addEventListener('keydown',e=>{
-  const buttons=[...el('customerActionMenu').querySelectorAll('button:not([hidden])')],index=buttons.indexOf(document.activeElement);
-  if(e.key==='Escape'){e.preventDefault();closeCustomerMenu(true);}
-  if(e.key==='Tab')closeCustomerMenu(true);
-  if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();buttons[e.key==='Home'?0:e.key==='End'?buttons.length-1:(index+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus();}
-});
-window.addEventListener('resize',()=>closeCustomerMenu());window.addEventListener('scroll',()=>closeCustomerMenu(),true);
+function initializeCustomerDelete(id){
+ Object.assign(customerDeleteState,{customerId:id,check:null,confirming:false,busy:false,key:crypto.randomUUID(),body:null,generation:customerDeleteState.generation+1});
+ el('customerDeletePanel').hidden=true;el('customerDeleteReason').required=false;el('customerDeleteReason').value='';el('customerDeleteError').textContent='';el('editCustomerSave').hidden=false;
+ el('editCustomerModal').classList.remove('is-customer-delete-view');el('editCustomerTitle').textContent='แก้ไขข้อมูลลูกค้า / เงื่อนไขการผ่อน';
+ el('customerDeleteButton').querySelector('span').textContent='ลบลูกค้า';el('customerDeleteButton').hidden=!(typeof backendActive==='function'&&backendActive()&&crmBackend.user?.role==='admin');el('customerDeleteButton').disabled=true;el('customerDeleteStatus').textContent='';
+ if(!el('customerDeleteButton').hidden)checkCustomerDeletion();
+}
+async function checkCustomerDeletion(){
+ const id=customerDeleteState.customerId,generation=customerDeleteState.generation;el('customerDeleteButton').disabled=true;el('customerDeleteStatus').textContent='กำลังตรวจสอบ...';
+ try{const check=await backendRequest('/api/customers/'+encodeURIComponent(id)+'/delete-check');if(customerDeleteState.generation!==generation)return;customerDeleteState.check=check;el('customerDeleteButton').disabled=!check.can_delete;el('customerDeleteStatus').textContent=check.reason||'';}
+ catch(error){if(customerDeleteState.generation===generation){customerDeleteState.check=null;el('customerDeleteStatus').textContent=error.message;}}
+}
+function cancelCustomerEdit(){
+ if(customerDeleteState.busy)return;if(!customerDeleteState.confirming)return closeModal('editCustomerModal');customerDeleteState.confirming=false;el('customerDeletePanel').hidden=true;el('customerDeleteReason').required=false;el('customerDeleteButton').querySelector('span').textContent='ลบลูกค้า';el('editCustomerSave').hidden=false;el('customerDeleteError').textContent='';
+ el('editCustomerModal').classList.remove('is-customer-delete-view');el('editCustomerTitle').textContent='แก้ไขข้อมูลลูกค้า / เงื่อนไขการผ่อน';
+}
+async function deleteCustomerFromEdit(){
+ if(customerEditSaving||customerDeleteState.busy||crmBackend.user?.role!=='admin'||!customerDeleteState.check?.can_delete)return;
+ if(!customerDeleteState.confirming){customerDeleteState.confirming=true;el('editCustomerModal').classList.add('is-customer-delete-view');el('editCustomerTitle').textContent='ยืนยันการลบลูกค้า';const check=customerDeleteState.check;el('customerDeleteSummary').innerHTML=`<strong>${escapeHtml(check.customer_name)} · #${escapeHtml(check.customer_id)}</strong><dl>${[['จำนวนสัญญา',check.contracts],['ยอดคงเหลือรวม','฿'+money(check.outstanding_balance)],['จำนวนธุรกรรม',check.financial_records],['จำนวนเอกสารแนบ',check.attachments]].map(([label,value])=>`<div><dt>${label}</dt><dd>${escapeHtml(String(value))}</dd></div>`).join('')}</dl>`;el('customerDeletePanel').hidden=false;el('customerDeleteReason').required=true;el('customerDeleteButton').querySelector('span').textContent='ยืนยันการลบ';el('editCustomerSave').hidden=true;el('customerDeleteReason').focus();return;}
+ const reason=el('customerDeleteReason').value.trim();if(!reason){el('customerDeleteError').textContent='กรุณาระบุเหตุผลการลบ';el('customerDeleteReason').focus();return;}
+ customerDeleteState.busy=true;el('customerDeleteButton').disabled=true;el('customerDeleteError').textContent='';
+ customerDeleteState.body||={revision:crmBackend.revision,customer_delete:{customer_id:customerDeleteState.customerId,reason}};
+ try{const response=await backendRequest('/api/catalog',{method:'POST',key:customerDeleteState.key,body:customerDeleteState.body});hydrateBackendState(response.state);customerDeleteState.busy=false;closeModal('editCustomerModal');hideProfile();go('customers');backendNotice('ลบลูกค้าสำเร็จ');}
+ catch(error){customerDeleteState.busy=false;el('customerDeleteError').textContent=error.message;
+  if(error.code==='STALE_STATE'){await refreshBackendState();customerDeleteState.body=null;customerDeleteState.key=crypto.randomUUID();await checkCustomerDeletion();}
+  else if(error.code==='CUSTOMER_DELETE_BLOCKED'){customerDeleteState.check={can_delete:false};el('customerDeleteButton').disabled=true;}
+  else el('customerDeleteButton').disabled=false;
+ }
+}
+async function openArchivedCustomers(){
+ if(crmBackend.user?.role!=='admin'||customerRestoreState.busy)return;Object.assign(customerRestoreState,{id:null,key:null,body:null,generation:customerRestoreState.generation+1});const generation=customerRestoreState.generation;
+ el('customerRestoreFields').hidden=true;el('customerRestoreSubmit').hidden=true;el('customerRestoreReason').value='';el('customerRestoreError').textContent='';el('archivedCustomersList').textContent='กำลังโหลด...';openModal('archivedCustomersModal');
+ try{const result=await backendRequest('/api/customers/archived');if(generation!==customerRestoreState.generation)return;el('archivedCustomersList').replaceChildren();for(const customer of result.customers){const button=document.createElement('button');button.type='button';button.className='archived-customer-entry';button.textContent=customer.name+' · #'+customer.id;button.onclick=()=>{if(customerRestoreState.busy)return;customerRestoreState.id=customer.id;customerRestoreState.key=crypto.randomUUID();customerRestoreState.body=null;for(const row of el('archivedCustomersList').children)row.setAttribute('aria-pressed',String(row===button));el('customerRestoreFields').hidden=false;el('customerRestoreSubmit').hidden=false;el('customerRestoreReason').focus();};el('archivedCustomersList').append(button);}if(!result.customers.length)el('archivedCustomersList').textContent='ไม่มีลูกค้าที่ถูกลบ';}
+ catch(error){if(generation===customerRestoreState.generation)el('archivedCustomersList').textContent=error.message;}
+}
+async function restoreArchivedCustomer(event){
+ event.preventDefault();if(customerRestoreState.busy||!customerRestoreState.id||crmBackend.user?.role!=='admin')return;const reason=el('customerRestoreReason').value.trim();if(!reason){el('customerRestoreError').textContent='กรุณาระบุเหตุผลการกู้คืน';el('customerRestoreReason').focus();return;}
+ customerRestoreState.busy=true;el('customerRestoreSubmit').disabled=true;el('customerRestoreError').textContent='';customerRestoreState.body||={revision:crmBackend.revision,customer_restore:{customer_id:customerRestoreState.id,reason}};
+ try{const response=await backendRequest('/api/catalog',{method:'POST',key:customerRestoreState.key,body:customerRestoreState.body});hydrateBackendState(response.state);customerRestoreState.busy=false;closeModal('archivedCustomersModal');backendNotice('กู้คืนลูกค้าสำเร็จ');}
+ catch(error){el('customerRestoreError').textContent=error.message;if(error.code==='STALE_STATE'){await refreshBackendState();customerRestoreState.body=null;customerRestoreState.key=crypto.randomUUID();}}
+ finally{customerRestoreState.busy=false;el('customerRestoreSubmit').disabled=false;}
+}
 function openEditCustomer(id){
-  const customer=customers.find(c=>c.id===id);if(!customer)return;editingCustomerId=id;
+  if(customerEditSaving)return;
+  if(typeof backendActive==='function'&&backendActive()&&!backendCan('payments'))return backendNotice('ไม่มีสิทธิ์แก้ไขข้อมูลลูกค้า');
+  const customer=customers.find(c=>c.id===id&&!c.deletedAt);if(!customer)return;editingCustomerId=id;
   el('editCustomerForm').reset();el('editCustomerError').textContent='';
+  el('editProductChangeReason').required=false;el('editProductUndelivered').required=false;el('editProductConfirmation').hidden=true;
+  editedProductDrafts.clear();customerEditRequest=null;customerEditRevision=typeof crmBackend!=='undefined'?crmBackend.revision:null;
+  el('editCustomerCodeLabel').textContent='#'+customer.id;
   const fields={editCustomerId:'id',editCustomerName:'name',editCustomerAge:'age',editCustomerNationality:'nationality',editCustomerPhone:'phone'};
   Object.entries(fields).forEach(([field,key])=>el(field).value=customer[key]??'');
   const list=customerContracts(id);editingContractDrafts=new Map(list.map(c=>[c.id,{start_date:c.start_date,installment_type:c.installment_type,frequency:c.frequency,due_day:c.due_day,minimum_payment:c.minimum_payment}]));
   editingContractId=null;el('editContractSelect').replaceChildren();
   list.forEach(c=>el('editContractSelect').add(new Option(`#${c.id} · ${c.product_name} (${getContractBalance(c)>0?'กำลังผ่อน':'ปิดยอดแล้ว'})`,c.id)));
   el('editContractSection').hidden=!list.length;
-  ['editContractStartDate','editInstallmentType','editFrequency','editMinimumPayment','editWeeklyDay','editMonthlyDay'].forEach(field=>el(field).disabled=!list.length);
+  el('editContractSelectField').hidden=list.length<=1;
+  ['editContractStartDate','editInstallmentType','editFrequency','editMinimumPayment','editWeeklyDay','editMonthlyDay','editProductSelect','editProductPrice','editProductSalePrice','editProductChangeReason','editProductUndelivered'].forEach(field=>el(field).disabled=!list.length);
   el('editMonthlyDay').replaceChildren();for(let day=1;day<=31;day++)el('editMonthlyDay').add(new Option(`วันที่ ${day}`,String(day)));
-  changeEditedContract();openModal('editCustomerModal');
+  changeEditedContract();openModal('editCustomerModal');el('editCustomerName').focus();initializeCustomerDelete(id);
 }
 function collectEditedContract(){
   if(!editingContractId)return;
@@ -304,14 +326,63 @@ function collectEditedContract(){
   editingContractDrafts.set(editingContractId,{start_date:el('editContractStartDate').value,installment_type:el('editInstallmentType').value,frequency,due_day:frequency==='daily'?null:Number(el(frequency==='weekly'?'editWeeklyDay':'editMonthlyDay').value),minimum_payment:Number(el('editMinimumPayment').value)});
 }
 function changeEditedContract(){
+  collectEditedProduct();
   collectEditedContract();editingContractId=el('editContractSelect').value||null;
   const contract=contracts.find(c=>c.id===editingContractId&&c.customer_id===editingCustomerId),draft=editingContractDrafts.get(editingContractId);if(!contract||!draft)return;
   el('editContractProduct').value=[contract.product_name,contract.details].filter(Boolean).join(' · ');
   el('editContractPriceName').value=contract.price_name_snapshot;el('editContractBasePrice').value=money(contract.base_price_snapshot);el('editContractSalePrice').value=money(contract.sale_price);
   el('editContractPaid').value=money(getContractPaid(contract.id));el('editContractBalance').value=money(getContractBalance(contract));
+  const f=calculateContractFinancials(contract.id);
+  const details=[contract.details||'',...[contract.capacity_snapshot,contract.color_snapshot].filter(value=>value&&!String(contract.details||'').includes(value))].filter(Boolean).join(' · ');
+  el('editContractSummary').innerHTML=`<div class="edit-contract-summary-heading"><strong>${escapeHtml(contract.product_name)}</strong><span>${escapeHtml(details||'—')}</span><span>รายการราคา: ${escapeHtml(contract.price_name_snapshot||'—')}</span></div><dl>${[['ราคาตั้งต้น',contract.base_price_snapshot],['ราคาตามสัญญา',contract.sale_price],['ส่งยอด',f.netAmount],['ยอดคงเหลือ',f.outstandingBalance]].map(([label,value])=>`<div><dt>${label}</dt><dd class="${label==='ส่งยอด'?'is-accent':''}">฿${money(value??0)}</dd></div>`).join('')}</dl>`;
   el('editContractStartDate').value=draft.start_date;el('editInstallmentType').value=draft.installment_type;el('editFrequency').value=draft.frequency;el('editMinimumPayment').value=draft.minimum_payment;
   el('editWeeklyDay').value=String(draft.frequency==='weekly'?draft.due_day:1);el('editMonthlyDay').value=String(draft.frequency==='monthly'?draft.due_day:1);
   calculateEditedDue();
+  initializeEditedProduct(contract);
+}
+function collectEditedProduct(){
+ if(!editingContractId||!el('editProductSelect'))return;const draft=editedProductDrafts.get(editingContractId);if(!draft)return;
+ Object.assign(draft,{value:el('editProductSelect').value,priceId:el('editProductPrice').value,sale:el('editProductSalePrice').value,reason:el('editProductChangeReason').value,undelivered:el('editProductUndelivered').checked});
+}
+function editedProductChanged(contract,draft){return draft&&(draft.value!==(contract.variant_id||contract.product_id)||draft.priceId!==contract.price_id||Number(draft.sale)!==Number(contract.sale_price));}
+async function initializeEditedProduct(contract){
+ const generation=++editedProductGeneration;let draft=editedProductDrafts.get(contract.id);if(!draft){draft={value:contract.variant_id||contract.product_id,priceId:contract.price_id,sale:String(contract.sale_price),reason:'',undelivered:false,base:contract.base_price_snapshot,check:null};editedProductDrafts.set(contract.id,draft);}
+ populateProductSelect(el('editProductSelect'));if(![...el('editProductSelect').options].some(o=>o.value===draft.value))el('editProductSelect').add(new Option(contract.product_name+' · ตามสัญญา',draft.value));el('editProductSelect').value=draft.value;
+ populateEditedPrices(draft.priceId,contract);el('editProductSalePrice').value=draft.sale;el('editProductChangeReason').value=draft.reason;el('editProductUndelivered').checked=draft.undelivered;
+ setEditedProductEligibility(draft.check||{allowed:false,reason:'กำลังตรวจสอบสิทธิ์เปลี่ยนสินค้า...'});updateEditedProductPreview();
+ if(typeof backendActive!=='function'||!backendActive()){setEditedProductEligibility({allowed:false,reason:'กรุณาเชื่อมต่อ Backend เพื่อเปลี่ยนสินค้า'});return;}
+ try{const result=await backendRequest('/api/contracts/'+encodeURIComponent(contract.id)+'/product-change-check');if(generation!==editedProductGeneration||editingContractId!==contract.id)return;draft.check=result;setEditedProductEligibility(result);}catch(error){if(generation===editedProductGeneration){draft.check={allowed:false,reason:error.message};setEditedProductEligibility(draft.check);}}
+}
+function setEditedProductEligibility(check){
+ for(const id of ['editProductSelect','editProductPrice','editProductSalePrice'])el(id).disabled=!check.allowed;
+ if(check.allowed&&!customerSelectionPrices(customerProductSelection(el('editProductSelect').value)).length)el('editProductPrice').disabled=true;
+ el('editProductEligibility').textContent=check.allowed?'':check.reason;el('editProductEligibility').hidden=check.allowed;
+ if(typeof SearchableDropdown!=='undefined')SearchableDropdown.refresh();
+}
+function populateEditedPrices(preferred=null,contract=null){
+ const prices=customerSelectionPrices(customerProductSelection(el('editProductSelect').value)),select=el('editProductPrice');select.replaceChildren(new Option('เลือกรายการราคา',''));for(const price of prices)select.add(new Option(price.name+' - '+money(price.price)+' บาท',price.id));
+ if(preferred&&!prices.some(p=>p.id===preferred)&&contract)select.add(new Option(contract.price_name_snapshot+' · ตามสัญญา',preferred));select.value=preferred||(prices.length===1?prices[0].id:'');
+}
+function changeEditedProduct(){
+ const draft=editedProductDrafts.get(editingContractId);if(!draft?.check?.allowed)return;populateEditedPrices();el('editProductPrice').disabled=!customerSelectionPrices(customerProductSelection(el('editProductSelect').value)).length;changeEditedProductPrice();
+}
+function changeEditedProductPrice(){
+ const draft=editedProductDrafts.get(editingContractId);if(!draft?.check?.allowed)return;const price=customerSelectionPrices(customerProductSelection(el('editProductSelect').value)).find(p=>p.id===el('editProductPrice').value);el('editProductSalePrice').value=price?price.price:'';draft.base=price?.price;updateEditedProductPreview();
+}
+function updateEditedProductPreview(){
+ const contract=contracts.find(c=>c.id===editingContractId),draft=editedProductDrafts.get(editingContractId);if(!contract||!draft)return;collectEditedProduct();const {product,variant}=customerProductSelection(draft.value),price=customerSelectionPrices({product,variant}).find(p=>p.id===draft.priceId),changed=editedProductChanged(contract,draft);
+ el('editProductConfirmation').hidden=!changed;el('editProductChangeReason').required=changed;el('editProductUndelivered').required=changed;
+ const sale=changed?Number(draft.sale):contract.sale_price,financial=changed?ContractFinancialCore.calculate({...contract,sale_price:Number.isFinite(sale)?sale:0},contractLedger(contract)):calculateContractFinancials(contract.id);
+ const shown=changed?product:{...product,name:contract.product_name,brand:contract.brand_snapshot||product?.brand,model:contract.model_snapshot||product?.model,capacity:contract.capacity_snapshot||product?.capacity,color:contract.color_snapshot||product?.color};
+ el('editProductPreview').innerHTML=typeof selectedProductPreviewMarkup==='function'?selectedProductPreviewMarkup(shown,changed?variant:variant?{...variant,capacity:contract.capacity_snapshot||variant.capacity,color:contract.color_snapshot||variant.color}:null,changed?price?.price:contract.base_price_snapshot):'';
+ const canCost=typeof backendCan==='function'&&backendCan('financials'),cost=changed&&price?ContractFinancialCore.costSnapshot(price):{totalCost:contract.cost_snapshot,breakdown:contract.cost_breakdown_snapshot};
+ el('editProductCost').hidden=!canCost;el('editProductCost').textContent=canCost?'ต้นทุน '+(cost.totalCost==null?'ไม่ระบุ':'฿'+money(cost.totalCost))+(cost.breakdown?' · '+Object.entries(cost.breakdown).map(([key,value])=>({purchasePrice:'ซื้อ',shippingCost:'ขนส่ง',otherCost:'อื่น ๆ',supplierDiscount:'ส่วนลดผู้ขาย'}[key]||key)+' ฿'+money(value)).join(' · '):''):'';
+ el('editContractSummary').innerHTML=`<dl>${[['ราคาตามสัญญา','฿'+money(financial.salePrice)],['ส่งยอด','฿'+money(financial.netAmount)],['ยอดคงเหลือ','฿'+money(financial.outstandingBalance)],['เปอร์เซ็นต์ผ่อน',financial.netProgress.toFixed(1)+'%']].map(([label,value])=>`<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>`;
+ if(financial.outstandingPrincipal<0)el('editCustomerError').textContent='ยอดส่งเกินราคาสินค้าใหม่ ต้องจัดการยอดส่วนเกินก่อนบันทึก';
+ if(typeof SearchableDropdown!=='undefined')SearchableDropdown.refresh();
+}
+function editedProductChanges(){
+ collectEditedProduct();const changes=[];for(const [id,draft] of editedProductDrafts){const contract=contracts.find(c=>c.id===id);if(!editedProductChanged(contract,draft))continue;if(!draft.check?.allowed)throw Error(draft.check?.reason||'ยังตรวจสอบสิทธิ์เปลี่ยนสินค้าไม่สำเร็จ');const {product,variant}=customerProductSelection(draft.value),price=customerSelectionPrices({product,variant}).find(p=>p.id===draft.priceId);if(!product||!price)throw Error('กรุณาเลือกสินค้าและรายการราคาที่ใช้งาน');if(!draft.undelivered||!draft.reason.trim())throw Error('กรุณายืนยันว่ายังไม่ส่งมอบเครื่องและระบุเหตุผลเปลี่ยนสินค้า');changes.push({contract_id:id,product_id:product.id,variant_id:variant?.id||null,price_id:price.id,sale_price:Number(draft.sale),expected_base_price:draft.base,confirm_undelivered:true,reason:draft.reason.trim()});}return changes;
 }
 function contractScheduleBase(contract,startDate=contract.start_date){
   return transactions.filter(p=>p.contract_id===contract.id&&p.transaction_type==='payment').reduce((latest,p)=>p.payment_date>latest?p.payment_date:latest,startDate);
@@ -323,11 +394,13 @@ function calculateEditedDue(){
   const closed=getContractBalance(contract)<=0;el('editClosedContractHint').hidden=!closed;
   const start=el('editContractStartDate').value,day=frequency==='daily'?null:Number(el(frequency==='weekly'?'editWeeklyDay':'editMonthlyDay').value);
   el('editNextDueDate').value=closed||!start?'':installmentState({...contract,start_date:start,frequency,due_day:day,minimum_payment:Number(el('editMinimumPayment').value)||0}).next_due_date||'';
+  el('editNextDueLabel').textContent=el('editNextDueDate').value?displayDate(el('editNextDueDate').value):'—';
 }
 function saveCustomerEdit(event){
-  event.preventDefault();const customer=customers.find(c=>c.id===editingCustomerId);if(!customer)return;
+  event.preventDefault();if(customerEditSaving||customerDeleteState.busy||customerDeleteState.confirming)return;const customer=customers.find(c=>c.id===editingCustomerId&&!c.deletedAt);if(!customer)return;
   const name=el('editCustomerName').value.trim(),age=el('editCustomerAge').value;
   if(!name){el('editCustomerError').textContent='กรุณากรอกชื่อ-นามสกุล';el('editCustomerName').focus();return;}
+  let productChanges;try{productChanges=editedProductChanges();}catch(error){el('editCustomerError').textContent=error.message;return;}
   if(!el('editCustomerForm').checkValidity()||(age!==''&&(!Number.isInteger(Number(age))||Number(age)<0||Number(age)>120))){el('editCustomerError').textContent='กรุณาตรวจข้อมูลลูกค้าและเงื่อนไขการผ่อน อายุต้องเป็นจำนวนเต็มระหว่าง 0–120';return;}
   collectEditedContract();
   for(const [id,draft] of editingContractDrafts){
@@ -335,7 +408,7 @@ function saveCustomerEdit(event){
       el('editCustomerError').textContent=`กรุณาตรวจเงื่อนไขสัญญา #${id} วันที่เปิดผ่อน รอบส่งยอด และยอดขั้นต่ำต้องถูกต้อง`;return;
     }
   }
-  if(typeof crmBackend!=='undefined'&&crmBackend.authenticated)return persistBackendCustomerEdit(customer,{name,age:age===''?null:Number(age),nationality:el('editCustomerNationality').value.trim(),phone:el('editCustomerPhone').value.trim()},editingContractDrafts);
+  if(typeof crmBackend!=='undefined'&&crmBackend.authenticated)return persistBackendCustomerEdit(customer,{name,age:age===''?null:Number(age),nationality:el('editCustomerNationality').value.trim(),phone:el('editCustomerPhone').value.trim()},editingContractDrafts,productChanges);
   Object.assign(customer,{name,age:age===''?null:Number(age),nationality:el('editCustomerNationality').value.trim(),phone:el('editCustomerPhone').value.trim()});
   editingContractDrafts.forEach((draft,id)=>{
     const contract=contracts.find(c=>c.id===id&&c.customer_id===customer.id);if(!contract)return;
@@ -378,17 +451,18 @@ function clearPaymentErrors(){
 }
 ['paymentDate','paymentTime','paymentAmount','paymentMethod','paymentNote'].forEach(id=>el(id).addEventListener('input',()=>{el(id+'Error').textContent='';el(id).removeAttribute('aria-invalid');}));
 function openPaymentForm(customerId=null,contractId=null){
+  if(customerId&&customers.find(c=>c.id===customerId)?.deletedAt)return backendNotice('ลูกค้าถูกลบ กรุณากู้คืนก่อนรับชำระ');
   resetQuickPayment();
   editingTransactionId=null;
   el('paymentModalTitle').textContent='บันทึกรายการ';el('savePaymentButton').textContent='บันทึกรายการ';
   el('paymentTime').required=true;el('paymentTimeLabel').textContent='เวลารายการ *';
   el('paymentCustomerPicker').disabled=false;
-  closeCustomerMenu();el('paymentForm').reset();clearPaymentErrors();el('paymentDate').value=todayBangkok();
+  el('paymentForm').reset();clearPaymentErrors();el('paymentDate').value=todayBangkok();
   el('paymentTime').value=currentBangkokTime();
   el('paymentInstallmentCount').value='1';el('paymentInstallmentReason').value='';
   populatePaymentMethods();hidePaymentMethodEditor();switchTransactionType();
   el('paymentCustomerPickerField').hidden=!!customerId;
-  const eligible=customers.filter(c=>customerContracts(c.id,true).length>0);
+  const eligible=customers.filter(c=>!c.deletedAt&&customerContracts(c.id,true).length>0);
   el('paymentCustomerPicker').replaceChildren();eligible.forEach(c=>el('paymentCustomerPicker').add(new Option(`${c.name} (#${c.id})`,c.id)));
   const selected=customerId||(eligible.some(c=>c.id===visibleProfileCustomerId)?visibleProfileCustomerId:eligible[0]?.id);
   if(selected)el('paymentCustomerPicker').value=selected;
@@ -423,7 +497,7 @@ function openEditTransaction(id){
   const customer=customers.find(c=>c.id===contract?.customer_id);
   if(!transaction||!contract||!customer)return;
   resetQuickPayment();
-  closeCustomerMenu();el('paymentForm').reset();clearPaymentErrors();
+  el('paymentForm').reset();clearPaymentErrors();
   editingTransactionId=id;paymentCustomerId=customer.id;
   el('paymentModalTitle').textContent=`แก้ไขรายการ ${id}`;el('savePaymentButton').textContent='บันทึกการแก้ไข';
   el('paymentCustomerPickerField').hidden=true;el('paymentCustomerPicker').disabled=true;
@@ -604,6 +678,7 @@ function resetQuickPayment(){
   el('quickPaymentNotice').textContent='';
 }
 function openQuickPayment(customerId,contractId=null){
+  if(customers.find(c=>c.id===customerId)?.deletedAt)return backendNotice('ลูกค้าถูกลบ กรุณากู้คืนก่อนรับชำระ');
   if(!customerContracts(customerId,true).length)return;
   openPaymentForm(customerId,contractId);
   quickPaymentState={customerId,transactionId:null,data:null};
@@ -631,7 +706,7 @@ function quickPaymentContract(){return contracts.find(c=>c.id===el('paymentContr
 function renderQuickPaymentCard(){
   const c=quickPaymentContract(),customer=customers.find(c=>c.id===paymentCustomerId);if(!c||!customer)return;
   const totals=customerInstallmentTotals([c]);
-  el('quickPaymentCard').innerHTML=`<header class="payment-customer-header"><div><b>${escapeHtml(customer.name)}</b><div class="payment-customer-meta">#${escapeHtml(customer.id)} · ${escapeHtml(c.product_name)}</div></div></header><dl class="payment-customer-metrics"><div><dt>ยอดสุทธิ</dt><dd class="paid${totals.paid<0?' financial-negative':''}">฿${money(totals.paid)}</dd></div><div><dt>ยอดคงเหลือ</dt><dd class="balance">฿${money(totals.balance)}</dd></div></dl><div class="payment-cash-progress"><div class="progress" role="progressbar" title="${escapeHtml(ContractFinancialCore.progressDescription)}" aria-label="เปอร์เซ็นต์ผ่อนสุทธิ" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${totals.progressWidth.toFixed(1)}" aria-valuetext="${totals.progress.toFixed(1)}%"><div style="width:${totals.progressWidth}%"></div></div><span>${totals.progress.toFixed(1)}%</span></div>`;
+  el('quickPaymentCard').innerHTML=`<header class="payment-customer-header"><div><b>${escapeHtml(customer.name)}</b><div class="payment-customer-meta">#${escapeHtml(customer.id)} · ${escapeHtml(c.product_name)}</div></div></header><dl class="payment-customer-metrics"><div><dt>ส่งยอด</dt><dd class="paid${totals.paid<0?' financial-negative':''}">฿${money(totals.paid)}</dd></div><div><dt>ยอดคงเหลือ</dt><dd class="balance">฿${money(totals.balance)}</dd></div></dl><div class="payment-cash-progress"><div class="progress" role="progressbar" title="${escapeHtml(ContractFinancialCore.progressDescription)}" aria-label="เปอร์เซ็นต์ผ่อน" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${totals.progressWidth.toFixed(1)}" aria-valuetext="${totals.progress.toFixed(1)}%"><div style="width:${totals.progressWidth}%"></div></div><span>${totals.progress.toFixed(1)}%</span></div>`;
   renderQuickPaymentAmounts();updateQuickPaymentAmount();
 }
 function invalidateQuickAmountHistory(contractId){quickAmountHistoryCache.delete(contractId);}
@@ -734,7 +809,7 @@ function renderDashboardFollowUp(today){
   const overdue=contracts.filter(c=>installmentState(c,today).status==='overdue');
   const due=contracts.filter(c=>installmentState(c,today).status==='due');
   const activeContracts=contracts.filter(c=>contractPayableBalance(c)>0),targetFor=c=>typeof PaymentBehaviorCore!=='undefined'?PaymentBehaviorCore.handoverTarget(c):null;
-  const eligible=activeContracts.filter(c=>targetFor(c)!==null),ready=eligible.filter(c=>calculateContractFinancials(c.id).netProgress>=targetFor(c));
+  const eligible=activeContracts.filter(c=>targetFor(c)!==null),ready=eligible.filter(c=>calculateContractFinancials(c.id).deliveryProgress>=targetFor(c));
   const overview=document.querySelectorAll('#dashboard .kpi-value');
   overview[0].textContent='฿'+money(transactionSum('payment',t=>t.transaction_date===today));overview[1].textContent=new Set(due.map(c=>c.customer_id)).size;overview[2].textContent=new Set(overdue.map(c=>c.customer_id)).size;overview[3].textContent=activeContracts.length;
   el('overviewHandover').textContent=eligible.length?ready.length:'—';el('overviewHandover').title=eligible.length?'ตามเกณฑ์ที่ระบุในสัญญา':'ยังไม่ได้กำหนดเกณฑ์รับเครื่องในสัญญา';

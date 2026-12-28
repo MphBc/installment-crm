@@ -4,6 +4,8 @@ const clone=F.copy;
 class RequestStore{
  constructor(snapshot,actor,clock){
   this.data=clone(snapshot.state);this.original=clone(snapshot);this.actor=actor;this.clock=clock;
+  this.variantSchema=snapshot.variantSchema||0;
+  this.productChangeSchema=snapshot.productChangeSchema||0;
   this.aux=clone(snapshot.aux||{settings:{},policies:[],revisions:[],assessments:[]});
   this.aux.settings||={};this.aux.policies||=[];this.aux.revisions||=[];this.aux.assessments||=[];
   this.users=clone(snapshot.users||[]);this.audits=clone(snapshot.audits||[]);this.pendingAudit=[];this.requests=[];this.dirty=false;

@@ -18,6 +18,7 @@ function normalizePolicy(source,id,version,actor,now){
   return p;
 }
 function validateBusinessState(state){
+  require('../product-variant-core.js').validateCatalog(state.products||[]);
   const customers=new Set(),products=new Set(),contracts=new Set(),txIDs=new Set();
   for(const p of state.products||[]){
     if(typeof p.id!=='string'||!/^P\d+$/.test(p.id)||products.has(p.id)||typeof p.name!=='string'||!p.name.trim()||!Array.isArray(p.prices)||!['available','reserved','sold','cancelled'].includes(p.status))fail('ข้อมูลสินค้าไม่ถูกต้อง');products.add(p.id);const priceIDs=new Set();
@@ -160,8 +161,7 @@ function receivedTransaction({contract,transactions,input,actor,id,now,original,
   let record=result.record;
   if(record)record={...record,id:original?.interest_records?.[0]?.id||'INT-'+require('node:crypto').randomUUID(),source_transaction_id:id,created_by:original?.interest_records?.[0]?.created_by||actor.id,created_at:original?.interest_records?.[0]?.created_at||now};
   const pending={id:'PENDING-'+id,contract_id:contract.id,transaction_type:'payment',transaction_date:date,transaction_time:time,amount:0,interest_amount:0,interest_records:record?[record]:[]};
-  const due=account(contract,[...prefix,pending],date),policy=Core.policyAt(contract.interest_policy_history,date,'active');
-  const lastApproval=Booking.records(contract,prefix).filter(r=>r.approval?.allocation_order).at(-1)?.approval,order=record?.approval?.allocation_order||(['principal_first','interest_first'].includes(policy?.allocation_order)?policy.allocation_order:policy?.allocation_order==='principal_plus_all_interest'?'interest_first':lastApproval?.allocation_order||'principal_first');
+  const due=account(contract,[...prefix,pending],date),order=Booking.receiptOrder(contract,prefix,date,record);
   const split=Booking.allocate(received,remaining(contract,other),due.outstanding_cents,order);
   const legacyInput={...input,principal_amount:split.principal_cents/100,interest_amount:split.interest_cents/100,interest_confirmation:true};delete legacyInput.received_amount;delete legacyInput.interest_card;
   const row=candidateTransaction({contract,transactions:[...other,pending],input:legacyInput,actor,id,now,original,methods});

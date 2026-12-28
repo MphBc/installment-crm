@@ -88,15 +88,16 @@ async function refreshBackendSession(){
   })().catch(error=>{if(invalidBackendSession(error))showBackendLogin();throw error;}).finally(()=>{backendRefreshing=null;});
   return backendRefreshing;
 }
-async function backendRequest(path,{method='GET',body,key,retried=false,signal}={}){
+async function backendRequest(path,{method='GET',body,key,retried=false,signal,responseType='json'}={}){
   if(crmBackend.authProvider==='supabase'&&crmBackend.token&&path!=='/api/login'&&Date.now()>=crmBackend.expiresAt*1000-30000)await refreshBackendSession();
   key=key||crypto.randomUUID();
   const url=typeof CRMApi!=='undefined'?CRMApi.endpoint(path):path;
   const response=await fetch(url,{method,credentials:'same-origin',signal,headers:{...(crmBackend.token?{Authorization:'Bearer '+crmBackend.token}:{}),...(body===undefined?{}:{'Content-Type':'application/json'}),...(method==='GET'?{}:{'X-CSRF-Token':crmBackend.csrf,'Idempotency-Key':key||crypto.randomUUID()})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  if(response.ok&&responseType==='blob')return response.blob();
   const text=await response.text();let data;
   try{data=JSON.parse(text);}catch{throw Error('API ไม่ได้ตอบกลับเป็น JSON กรุณาตรวจ API Base URL และสถานะ Backend');}
   if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Backend ส่งข้อมูลไม่ถูกต้อง');
-  if(!response.ok){if(response.status===401&&path!=='/api/login'){if(!retried&&crmBackend.authProvider==='supabase'&&(crmBackend.refreshToken||crmBackend.cookieSession)){await refreshBackendSession();return backendRequest(path,{method,body,key,retried:true,signal});}showBackendLogin();}if(data.code==='ACCOUNT_DISABLED'||data.code==='PASSWORD_SETUP_REQUIRED')showBackendLogin();throw Object.assign(Error(data.error||'Server ไม่สามารถทำรายการได้'),{status:response.status,...data});}return data;
+  if(!response.ok){if(response.status===401&&path!=='/api/login'){if(!retried&&crmBackend.authProvider==='supabase'&&(crmBackend.refreshToken||crmBackend.cookieSession)){await refreshBackendSession();return backendRequest(path,{method,body,key,retried:true,signal,responseType});}showBackendLogin();}if(data.code==='ACCOUNT_DISABLED'||data.code==='PASSWORD_SETUP_REQUIRED')showBackendLogin();throw Object.assign(Error(data.error||'Server ไม่สามารถทำรายการได้'),{status:response.status,...data});}return data;
 }
 async function backendDownload(path,filename){
   try{
@@ -162,7 +163,7 @@ function hydrateBackendState(state){
 async function refreshBackendState(){try{hydrateBackendState((await backendRequest('/api/state')).state);}catch(error){backendNotice(error.message);}}
 async function backendProductForStorage(product){
   const next=JSON.parse(JSON.stringify(product)),convert=async src=>{if(typeof src!=='string'||!src.startsWith('blob:'))return src;const blob=await (await fetch(src)).blob();return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});};
-  next.images=await Promise.all((next.images||[]).map(convert));if(next.image)next.image=await convert(next.image);return next;
+  next.images=await Promise.all((next.images||[]).map(convert));if(next.color_images)next.color_images=await Promise.all(next.color_images.map(async row=>({...row,image:await convert(row.image)})));if(next.image)next.image=await convert(next.image);return next;
 }
 async function downloadBackendBackup(){
   if(!backendActive()&&location.protocol!=='file:'){showBackendLogin();return;}
@@ -209,12 +210,14 @@ async function persistBackendDocument(contractId){
   if(JSON.stringify(current?.document_versions)===JSON.stringify(saved?.document_versions))return;
   try{await persistBackendCatalog({contracts});}catch(error){hydrateBackendState(crmBackend.state);throw error;}
 }
+let productSaving=false;
 async function persistBackendProduct(product,index){
+  if(productSaving)return;productSaving=true;const button=el('productForm').querySelector('[type="submit"]');button.disabled=true;
   el('productError').textContent='';
   try{
     product=await backendProductForStorage(product);
     const next=products.slice();if(index<0)next.push(product);else next[index]=product;await persistBackendCatalog({products:next});closeProduct();
-  }catch(error){el('productError').textContent=error.message;}
+  }catch(error){el('productError').textContent=error.message;}finally{productSaving=false;button.disabled=false;}
 }
 async function persistBackendCustomer(customer,contract,isNew){
   el('saveCustomerButton').disabled=true;
@@ -226,11 +229,14 @@ async function persistBackendCustomer(customer,contract,isNew){
       try{
         const result=await persistBackendCatalog({customers:isNew?[...customers,customer]:customers,contracts:[...contracts,draft],...(isNew?{customer_code_request:{mode:manual?'manual':'suggested',customer_index:customers.length}}:{}),initial_discounts:discount>0?[{contract_id:draft.id,amount:discount,note:el('initialDiscountNote').value.trim()}]:[]});
         closeCustomer();showCustomerProfile(result.customer_code??customer.id);return;
-      }catch(error){if(!isNew||error.code!=='STALE_STATE'||attempt===2)throw error;const latest=await backendRequest('/api/state');hydrateBackendState(latest.state);}
+      }catch(error){if(!['STALE_STATE','CONTRACT_PRICE_CHANGED'].includes(error.code)||attempt===2)throw error;const selection=el('customerProduct').value,sale=el('contractPrice').value,latest=await backendRequest('/api/state');hydrateBackendState(latest.state);if(customerQuoteNeedsReview(contract,selection)){
+        el('customerProduct').value=selection;fillCustomerProduct({force:true});if([...el('customerPrice').options].some(option=>option.value===contract.price_id)){el('customerPrice').value=contract.price_id;fillCustomerPrice({force:true});}el('contractPrice').value=sale;calculatePriceDifference();if(typeof SearchableDropdown!=='undefined')SearchableDropdown.refresh();if(typeof updateSelectedProductImage==='function')updateSelectedProductImage();showCustomerWizardStep(2);throw Error('ข้อมูลสินค้าหรือรายการราคามีการเปลี่ยนแปลง กรุณาตรวจสอบราคาตั้งต้นและราคาตามสัญญา แล้วกดยืนยันบันทึกอีกครั้ง');
+      }if(!isNew||error.code==='CONTRACT_PRICE_CHANGED')throw error;}
     }
   }
   catch(error){customerSaveCommitted=false;el('customerError').textContent=error.message;}finally{el('saveCustomerButton').disabled=false;}
 }
+function customerQuoteNeedsReview(contract,selection){const row=customerProductSelection(selection),price=customerSelectionPrices(row).find(price=>price.id===contract.price_id);if(!row.product||!price)return true;const cost=ContractFinancialCore.costSnapshot(price),details=[row.variant?.capacity??row.product.capacity??row.product.details,row.variant?.color??row.product.color,row.product.description].filter(Boolean).join(' / ');return details!==contract.details||moneyCents(price.price)!==moneyCents(contract.base_price_snapshot)||price.name!==contract.price_name_snapshot||row.product.name!==contract.product_name||(row.product.brand||'')!==contract.brand_snapshot||(row.product.model||row.product.name)!==contract.model_snapshot||(row.variant?.id||null)!==(contract.variant_id||null)||backendCan('financials')&&(cost.totalCost!==contract.cost_snapshot||JSON.stringify(cost.breakdown)!==JSON.stringify(contract.cost_breakdown_snapshot));}
 function renderCustomerCodeSettings(){
   const field=el('customerCodeNext');if(!field)return;const config=crmBackend.state?.customer_code,admin=crmBackend.user?.role==='admin';
   el('customerCodeSuggestion').textContent=config?.suggested??'—';field.value=config?.next??'';field.disabled=!admin;el('customerCodeSave').disabled=!admin;
@@ -244,9 +250,13 @@ async function saveCustomerCodeSettings(event){
     const result=await backendRequest('/api/settings',{method:'POST',body:{customer_code_next:next,expected_revision:crmBackend.revision}});hydrateBackendState(result.state);status.textContent='บันทึกรหัสลูกค้าแล้ว';
   }catch(error){status.textContent=error.message;}finally{customerCodeSettingsBusy=false;el('customerCodeSave').disabled=crmBackend.user?.role!=='admin';}
 }
-async function persistBackendCustomerEdit(customer,fields,drafts){
-  try{await persistBackendCatalog({customers:customers.map(c=>c.id===customer.id?{...c,...fields}:c),contracts:contracts.map(c=>drafts.has(c.id)?{...c,...drafts.get(c.id)}:c)});closeModal('editCustomerModal');}
-  catch(error){el('editCustomerError').textContent=error.message;}
+async function persistBackendCustomerEdit(customer,fields,drafts,productChanges=[]){
+  if(customerEditSaving)return;customerEditSaving=true;el('editCustomerSave').disabled=true;
+  const input={revision:productChanges.length?customerEditRevision:crmBackend.revision,customers:customers.map(c=>c.id===customer.id?{...c,...fields}:c),contracts:contracts.map(c=>drafts.has(c.id)?{...c,...drafts.get(c.id)}:c),...(productChanges.length?{contract_product_changes:productChanges}:{})},hash=JSON.stringify(input);
+  if(customerEditRequest?.hash!==hash)customerEditRequest={hash,key:crypto.randomUUID()};
+  try{const result=await backendRequest('/api/catalog',{method:'POST',key:customerEditRequest.key,body:input});hydrateBackendState(result.state);customerEditSaving=false;closeModal('editCustomerModal');}
+  catch(error){el('editCustomerError').textContent=error.message;if(productChanges.length&&['STALE_STATE','CONTRACT_PRICE_CHANGED'].includes(error.code)){try{await refreshBackendState();el('editCustomerError').textContent=error.message+' กรุณาปิดและเปิดฟอร์มอีกครั้งเพื่อตรวจสอบข้อมูลล่าสุด';}catch{/* Retain entered values and the original error; do not retry a mutation. */}}}
+  finally{customerEditSaving=false;el('editCustomerSave').disabled=false;}
 }
 function backendPreparePayment(editing=null){
   if(!el('backendAmountInputs')){const wrap=document.createElement('div');wrap.id='backendAmountInputs';el('paymentAmount').before(wrap);wrap.append(el('paymentAmount'),el('paymentInterestField'));}

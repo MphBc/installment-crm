@@ -3,6 +3,7 @@
   'use strict';
   function records(contract,ledger){return ledger.filter(t=>t.contract_id===contract.id).flatMap(t=>(t.interest_records||[]).map(record=>({...record,source_transaction_id:t.id,transaction_date:record.transaction_date||t.transaction_date,transaction_time:record.transaction_time??t.transaction_time??null})));}
   function gapKey(contract,gap){return gap.currentMissedDays>0?contract.id+':'+gap.firstMissedDueDate:'';}
+  function receiptOrder(contract,ledger,date,record=null){const policy=Core.policyAt(contract.interest_policy_history,date,'active'),last=records(contract,ledger).filter(r=>r.approval?.allocation_order).at(-1)?.approval;return record?.approval?.allocation_order||(['principal_first','interest_first'].includes(policy?.allocation_order)?policy.allocation_order:policy?.allocation_order==='principal_plus_all_interest'?'interest_first':last?.allocation_order||'principal_first');}
   function allocate(received,principal,interest,order){
     if(![received,principal,interest].every(n=>Number.isSafeInteger(n)&&n>=0)||received<=0)throw Error('ยอดรับเงินจริงไม่ถูกต้อง');
     if(received>principal+interest)throw Error('ยอดรับเงินจริงเกินยอดหนี้คงเหลือ');
@@ -46,5 +47,5 @@
     if(input.days>gap.currentMissedDays||input.base_cents>balance||estimate===null||amountCents>estimate)throw Error('ดอกเบี้ยเกินวันขาดส่ง ฐานเงินต้น หรือผลคำนวณที่ยืนยันได้');
     return {record:{approval_type:'manual_card',gap_key:key,amount_cents:amountCents,period_start:gap.firstMissedDueDate,period_end:date,original_overdue_days:gap.currentMissedDays,calculation,segments:[],approval:{approved_by:actor.id,approved_name:actor.username,approved_role:actor.role,approved_at:now,allocation_order:card.allocation_order,period:initial.period,day_count:initial.day_count,scope:'this_receipt'}},reason:''};
   }
-  return {records,gapKey,allocate,account,proposal,cardProposal};
+  return {records,gapKey,allocate,account,proposal,cardProposal,receiptOrder};
 });

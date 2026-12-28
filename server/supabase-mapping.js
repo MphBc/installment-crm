@@ -5,10 +5,23 @@ const clone=F.copy,equal=require('node:util').isDeepStrictEqual;
 function uuid(kind,id){const b=crypto.createHash('sha256').update('installment-crm/v1/'+kind+'/'+id).digest().subarray(0,16);b[6]=(b[6]&15)|128;b[8]=(b[8]&63)|128;const h=b.toString('hex');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);}
 const raw=row=>row.metadata?.crm?.model;
 const feeRaw=row=>row.calculation_snapshot?._crm_record;
+function enrichVariants(tables,products,contracts,identities){
+ if(!Array.isArray(tables.product_variants))incompatible('product_variants','','reviewed variant RPC is incomplete');
+ const parents=new Map(tables.products.map(row=>[identities.products.get(row.id),row]));
+ for(const product of products){const parent=parents.get(product.id),rows=tables.product_variants.filter(v=>v.product_id===parent.id);
+  if(!rows.length)incompatible('product_variants',product.id,'legacy variant mapping required');
+  const variants=rows.map(v=>({id:v.id,sku:v.sku,sequence:Number(v.sequence_no),capacity:v.capacity||'',color:v.color||'',active:v.is_active!==false}));
+  for(const prior of product.variants||[]){const canonical=variants.find(v=>v.id===prior.id);if(!canonical||['sku','sequence','capacity','color','active'].some(key=>prior[key]!==canonical[key]))incompatible('product_variants',prior.id,'metadata disagrees with canonical variant');}
+  product.variants=variants;product.variant_sequence=Number(parent.next_variant_seq);product.variant_options||={noCapacity:variants.every(v=>!v.capacity),noColor:variants.every(v=>!v.color)};
+  for(const price of product.prices){const canonical=tables.product_prices.find(p=>p.product_id===parent.id&&p.legacy_price_id===price.id);if(!canonical||!variants.some(v=>v.id===canonical.variant_id)||price.variant_id&&price.variant_id!==canonical.variant_id)incompatible('product_prices',price.id,'variant relationship');price.variant_id=canonical.variant_id;}
+ }
+ for(const contract of contracts){const row=tables.contracts.find(r=>identities.contracts.get(r.id)===contract.id);if(row.variant_id){for(const key of ['variant_id','sku_snapshot','capacity_snapshot','color_snapshot']){if(contract[key]!=null&&contract[key]!==row[key])incompatible('contracts',contract.id,'variant snapshot disagreement');contract[key]=row[key];}}}
+}
 function metadata(row,model,extra={}){return {...row?.metadata,crm:{...row?.metadata?.crm,...extra,model:clone(model)}};}
 function incompatible(table,id,detail){throw Object.assign(Error('ข้อมูล '+table+' ยังไม่มี Mapping/Snapshot ที่ครบถ้วน: '+detail),{status:503,code:'SUPABASE_MAPPING_REQUIRED',entity:id});}
 function decode(payload){
  const tables=payload.tables||{};for(const t of TABLES)if(!Array.isArray(tables[t]))incompatible(t,'','RPC snapshot incomplete');
+ const variantSchema=payload.catalog_variant_version===1?1:0;
  const runtime=tables.app_settings.find(r=>r.key==='crm.internal/runtime')?.value||{revision:0,aux:{settings:{},policies:[],revisions:[],assessments:[]}};
  const aux=clone(runtime.aux||{settings:{},policies:[],revisions:[],assessments:[]});aux.settings||={};
  const id={products:new Map(),customers:new Map(),contracts:new Map(),transactions:new Map(),prices:new Map(),methods:new Map()};
@@ -18,6 +31,7 @@ function decode(payload){
  const products=tables.products.map(row=>{const model=raw(row);if(model)return clone(model);const prices=tables.product_prices.filter(p=>p.product_id===row.id).map(p=>({id:p.legacy_price_id,name:p.name,price:Number(p.sale_price),totalCost:Number(p.total_cost||0),purchasePrice:Number(p.total_cost||0),active:p.is_active!==false,...p.cost_breakdown}));if(!row.status||!prices.length)incompatible('products',row.id,'status/price tiers');return {id:id.products.get(row.id),name:row.name,details:row.capacity,status:row.status,prices,images:row.images||[]};});
  const customers=tables.customers.map(row=>raw(row)?clone(raw(row)):{id:id.customers.get(row.id),name:row.name||[row.first_name,row.last_name].filter(Boolean).join(' '),age:row.age??null,phone:row.phone||'',nationality:row.nationality||'',address:row.address||''});
  const contracts=tables.contracts.map(row=>{if(raw(row))return clone(raw(row));if(!row.calendar_snapshot||!row.product_name_snapshot||!row.price_name_snapshot||!row.interest_accounting_mode)incompatible('contracts',row.id,'historical snapshots');return {id:id.contracts.get(row.id),customer_id:id.customers.get(row.customer_id),product_id:id.products.get(row.product_id),price_id:id.prices.get(row.price_id),product_name:row.product_name_snapshot,details:row.product_details_snapshot||'',price_name_snapshot:row.price_name_snapshot,base_price_snapshot:Number(row.base_price_snapshot),sale_price:Number(row.sale_price),cost_snapshot:Number(row.cost_snapshot),cost_breakdown_snapshot:clone(row.cost_breakdown_snapshot),start_date:row.start_date,installment_type:row.contract_type,frequency:row.frequency,due_day:row.frequency==='weekly'?row.due_weekday:row.due_monthday,minimum_payment:Number(row.minimum_payment||0),interest_accounting_mode:row.interest_accounting_mode,interest_policy_history:clone(row.interest_policy_history||[]),legal_interest_terms:clone(row.legal_interest_terms),...clone(row.calendar_snapshot)};});
+ if(variantSchema)enrichVariants(tables,products,contracts,id);
  const allTransactions=tables.transactions.map(row=>{if(row.ledger_version!==1)incompatible('transactions',row.id,'legacy ledger not reconciled');let model=raw(row);if(model)return clone(model);if(row.principal_amount==null||row.interest_amount==null||!row.transaction_date||!row.sequence_no)incompatible('transactions',row.id,'canonical allocation/date/sequence');const contract=contracts.find(c=>c.id===id.contracts.get(row.contract_id));return {id:id.transactions.get(row.id),contract_id:contract?.id,customer_id:contract?.customer_id,transaction_type:row.transaction_type,transaction_date:row.transaction_date,transaction_time:row.transaction_time?.slice(0,5)||null,amount:Number(row.amount),interest_amount:Number(row.interest_amount),principal_amount:Number(row.principal_amount),payment_method:id.methods.get(row.method_id)||'',note:row.additional_note||row.note||'',auto_note:row.auto_note||'',entry_mode:row.entry_mode,interest_records:[],created_at:row.created_at};});
  for(const row of tables.interest_records){const source=allTransactions.find(t=>t.id===id.transactions.get(row.source_transaction_id));if(!source)incompatible('interest_records',row.id,'source receipt');const model=feeRaw(row);if(!model)incompatible('interest_records',row.id,'lossless approval/calculation metadata');if(row.voided_at){source.voided_interest_records||=[];if(!source.voided_interest_records.some(r=>r.id===model.id))source.voided_interest_records.push(clone(model));}else if(!(source.interest_records||[]).some(r=>r.id===model.id)){source.interest_records||=[];source.interest_records.push(clone(model));}}
  const transactions=allTransactions.filter(t=>{const row=tables.transactions.find(r=>id.transactions.get(r.id)===t.id);return !row.deleted_at&&row.status!=='void';});
@@ -32,7 +46,17 @@ function decode(payload){
  for(const row of tables.contracts){const c=contracts.find(c=>c.id===id.contracts.get(row.id));if(c.customer_id!==id.customers.get(row.customer_id)||c.product_id!==id.products.get(row.product_id)||F.Core.cents(c.sale_price)!==F.Core.cents(Number(row.sale_price)))incompatible('contracts',row.id,'canonical identity/price disagrees with snapshot');}
  for(const row of tables.transactions){const t=allTransactions.find(t=>t.id===id.transactions.get(row.id)),expectedAmount=t.transaction_type==='interest_adjustment'?0:t.amount,principal=t.transaction_type==='discount'?t.amount:t.transaction_type==='payment'?F.Core.principalCents(t)/100:0;if(t.contract_id!==id.contracts.get(row.contract_id)||t.transaction_type!==row.transaction_type||F.Core.cents(expectedAmount)!==F.Core.cents(Number(row.amount))||F.Core.cents(principal)!==F.Core.cents(Number(row.principal_amount))||F.Core.cents(t.transaction_type==='payment'?t.interest_amount||0:0)!==F.Core.cents(Number(row.interest_amount)))incompatible('transactions',row.id,'canonical allocation disagrees with snapshot');}
  for(const row of tables.interest_records){const record=feeRaw(row);if(record.amount_cents!==F.Core.cents(Number(row.amount))||record.source_transaction_id!==id.transactions.get(row.source_transaction_id))incompatible('interest_records',row.id,'canonical noncash debt disagrees with snapshot');}
- return {state,aux,users,audits,allTransactions,tables,request:payload.request||null};
+ return {state,aux,users,audits,allTransactions,tables,variantSchema,productChangeSchema:payload.contract_product_change_version===1?1:0,request:payload.request||null};
+}
+function encodeVariants(store,changes,ids){
+ const old=store.original.tables;changes.product_variants=[];
+ for(const product of store.data.products){const parent=changes.products.find(p=>p.id===ids.products.get(product.id)),previous=old.products.find(p=>p.id===parent.id),before=store.original.state.products.find(p=>p.id===product.id);
+  parent.next_variant_seq=product.variant_sequence;
+  if(previous&&equal(product,before))parent.metadata=clone(previous.metadata||{});
+  for(const variant of product.variants||[]){const row=old.product_variants.find(v=>v.id===variant.id),original=before?.variants?.find(v=>v.id===variant.id);changes.product_variants.push({id:variant.id,product_id:parent.id,sku:variant.sku,sequence_no:variant.sequence,capacity:variant.capacity,color:variant.color,is_active:variant.active!==false,created_at:row?.created_at||parent.created_at,metadata:row&&equal(variant,original)?clone(row.metadata||{}):metadata(row,variant)});}
+  for(const price of product.prices){const row=changes.product_prices.find(r=>r.product_id===parent.id&&r.legacy_price_id===price.id);row.variant_id=price.variant_id;}
+ }
+ for(const contract of store.data.contracts){const row=changes.contracts.find(r=>r.id===ids.contracts.get(contract.id));for(const key of ['variant_id','sku_snapshot','capacity_snapshot','color_snapshot'])row[key]=contract[key]??null;}
 }
 function encode(store,context){
  const data=store.data,old=store.original.tables,changes=Object.fromEntries(TABLES.map(t=>[t,[]]));
@@ -55,8 +79,9 @@ function encode(store,context){
  const deleted=old.transactions.filter(r=>!data.transactions.some(t=>ids.transactions.get(t.id)===r.id)&&!r.deleted_at&&r.status!=='void').map(r=>({id:r.id,contract_id:r.contract_id}));
  const activeInterest=new Set(changes.interest_records.filter(r=>!r.voided_at).map(r=>r.id));const voidInterest=old.interest_records.filter(r=>!r.voided_at&&!activeInterest.has(r.id)&&!changes.interest_records.some(n=>n.id===r.id)).map(r=>r.id);
  const inactivePrices=old.product_prices.filter(r=>r.is_active!==false&&!changes.product_prices.some(n=>n.id===r.id)).map(r=>r.id);
+ if(store.variantSchema)encodeVariants(store,changes,ids);
  const result={rows:changes,deleted_transactions:deleted,void_interest:voidInterest,inactive_prices:inactivePrices,aux:store.aux,audits:store.pendingAudit,revision:store.data.revision,reason:context.reason||'Reviewed server operation'};
- for(const table of TABLES)result.rows[table]=result.rows[table].filter(row=>{const previous=old[table].find(r=>r.id===row.id||table==='app_settings'&&r.key===row.key);return !previous||Object.entries(row).some(([k,v])=>!equal(v,previous[k]));});
+ for(const table of Object.keys(result.rows))result.rows[table]=result.rows[table].filter(row=>{const previous=old[table].find(r=>r.id===row.id||table==='app_settings'&&r.key===row.key);return !previous||Object.entries(row).some(([k,v])=>!equal(v,previous[k]));});
  return result;
 }
 module.exports={TABLES,uuid,decode,encode,metadata};

@@ -320,7 +320,7 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
     <section id="customers" class="page">
       <div class="topbar">
         <h1>ลูกค้า</h1>
-        <button class="btn-primary" data-requires="payments" onclick="openCustomer()">+ เพิ่มลูกค้า</button>
+        <div class="customer-header-actions"><button id="archivedCustomersButton" type="button" onclick="openArchivedCustomers()" hidden>ลูกค้าที่ลบ</button><button class="btn-primary" data-requires="payments" onclick="openCustomer()">+ เพิ่มลูกค้า</button></div>
       </div>
       <div class="card">
         <div class="customer-filters">
@@ -412,7 +412,7 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
         <div id="reportKpis" class="report-kpis"></div>
         <div class="report-charts">
           <article class="card report-chart"><header><h2>แนวโน้มยอดรับชำระ</h2><span id="reportGrouping" class="muted"></span></header><div id="reportCashChart"></div></article>
-          <article class="card report-chart"><header><h2>ยอดสุทธิและยอดคงเหลือ</h2><span class="muted">สะสม ณ สิ้นช่วง</span></header><div id="reportBalanceChart"></div></article>
+          <article class="card report-chart"><header><h2>ส่งยอดและยอดคงเหลือ</h2><span class="muted">สะสม ณ สิ้นช่วง</span></header><div id="reportBalanceChart"></div></article>
           <article class="card report-chart"><header><h2>สถานะสัญญาผ่อน</h2><span class="muted">ณ วันสิ้นสุด</span></header><div id="reportStatusChart"></div></article>
           <article class="card report-chart"><header><h2>ดอกเบี้ยและส่วนลด</h2><span class="muted">เฉพาะที่รับจริง / ให้จริง</span></header><div id="reportInterestChart"></div></article>
           <article class="card report-chart"><header><h2>ช่องทางการรับเงิน</h2></header><div id="reportMethodChart"></div></article>
@@ -426,7 +426,7 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
         <div id="profitKpis" class="profit-kpis" data-profit-private></div>
         <div class="profit-filters"><input id="profitSearch" type="search" placeholder="รหัสลูกค้า ชื่อ สินค้า หรือสัญญา" aria-label="ค้นหากำไรรายเครื่อง" oninput="renderContractProfitReport()"><select id="profitStatus" aria-label="สถานะสัญญา" onchange="renderContractProfitReport()"><option value="">ทุกสถานะสัญญา</option><option value="active">กำลังผ่อน</option><option value="closed">ปิดยอดแล้ว</option><option value="review_required">รอตรวจสอบ</option></select><select id="profitRecovery" aria-label="สถานะคืนทุน" onchange="renderContractProfitReport()"><option value="">ทุกสถานะคืนทุน</option><option value="below">ยังไม่คืนทุน</option><option value="recovered">คืนทุนแล้ว</option><option value="above">รับเงินเกินต้นทุนแล้ว</option><option value="unknown">ไม่พบข้อมูลต้นทุน</option></select><select id="profitSort" aria-label="เรียงรายงาน" onchange="renderContractProfitReport()"><option value="expectedProfit">กำไรมากไปน้อย</option><option value="totalCost">ต้นทุนมากไปน้อย</option><option value="cashRecovery">คืนทุนมากไปน้อย</option></select></div>
         <p id="profitCount" class="muted" aria-live="polite"></p>
-        <div class="table-wrap"><table class="profit-table"><thead><tr><th>ลูกค้า</th><th>สินค้า</th><th>ราคาผ่อน</th><th>ต้นทุน</th><th>เงินสดรับ</th><th>ยอดสุทธิ</th><th>% คืนทุน</th><th>กำไรคาดการณ์</th><th>จัดการ</th></tr></thead><tbody id="profitRows" data-profit-private></tbody></table></div>
+        <div class="table-wrap"><table class="profit-table"><thead><tr><th>ลูกค้า</th><th>สินค้า</th><th>ราคาผ่อน</th><th>ต้นทุน</th><th>เงินสดรับ</th><th>ส่งยอด</th><th>% คืนทุน</th><th>กำไรคาดการณ์</th><th>จัดการ</th></tr></thead><tbody id="profitRows" data-profit-private></tbody></table></div>
       </section>
       </details>
     </section>
@@ -519,43 +519,46 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
   </div>
 </div>
 
-<div id="customerActionMenu" class="product-menu" role="menu" aria-label="จัดการลูกค้า" hidden>
-  <button type="button" role="menuitem" data-customer-action="edit">แก้ไขข้อมูล</button>
-</div>
 <div id="editCustomerModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="editCustomerTitle">
-  <div class="modal-box" style="width:min(760px,100%)"><h2 id="editCustomerTitle" style="margin-top:0">แก้ไขข้อมูลลูกค้า / เงื่อนไขการผ่อน</h2>
-    <form id="editCustomerForm" onsubmit="saveCustomerEdit(event)" novalidate><div class="form-grid">
-      <div class="full form-heading">ข้อมูลลูกค้า</div>
-      <div class="field"><label for="editCustomerId">รหัสลูกค้า</label><input id="editCustomerId" readonly></div>
-      <div class="field"><label for="editCustomerName">ชื่อ-นามสกุล *</label><input id="editCustomerName" required maxlength="200"></div>
-      <div class="field"><label for="editCustomerAge">อายุ</label><input id="editCustomerAge" type="number" min="0" max="120" step="1"></div>
-      <div class="field"><label for="editCustomerNationality">สัญชาติ</label><input id="editCustomerNationality"></div>
-      <div class="field full"><label for="editCustomerPhone">เบอร์ติดต่อ</label><input id="editCustomerPhone" type="tel"></div>
-    </div>
-    <div id="editContractSection" class="price-section">
-      <h3 style="margin-top:0">เงื่อนไขการผ่อน</h3>
-      <div class="form-grid">
-        <div class="field full"><label for="editContractSelect">เลือกสัญญา</label><select id="editContractSelect" onchange="changeEditedContract()"></select></div>
-        <div class="field"><label for="editContractProduct">สินค้า / รายละเอียด</label><input id="editContractProduct" readonly></div>
-        <div class="field"><label for="editContractPriceName">รายการราคาตอนเปิดสัญญา</label><input id="editContractPriceName" readonly></div>
-        <div class="field"><label for="editContractBasePrice">ราคาตั้งต้นตามสัญญา</label><input id="editContractBasePrice" readonly></div>
-        <div class="field"><label for="editContractSalePrice">ราคาขายจริงตามสัญญา</label><input id="editContractSalePrice" readonly></div>
-        <div class="field"><label for="editContractPaid">ยอดชำระแล้ว</label><input id="editContractPaid" readonly></div>
-        <div class="field"><label for="editContractBalance">ยอดคงเหลือ</label><input id="editContractBalance" readonly></div>
-        <div class="full muted" style="font-size:12px">สินค้าและราคาตามสัญญาคงเดิม หากต้องการเปลี่ยนสินค้า หรือราคา ให้เปิดสัญญาใหม่</div>
-        <div class="field"><label for="editContractStartDate">วันที่เปิดผ่อน *</label><input id="editContractStartDate" type="date" required onchange="calculateEditedDue()"></div>
-        <div class="field"><label for="editInstallmentType">ประเภทการผ่อน *</label><select id="editInstallmentType" required><option>ผ่อนไปใช้ไป</option><option>ผ่อนครบรับของ</option></select></div>
-        <div class="field"><label for="editFrequency">รอบส่งยอด *</label><select id="editFrequency" onchange="calculateEditedDue()"><option value="daily">รายวัน</option><option value="weekly">รายสัปดาห์</option><option value="monthly">รายเดือน</option></select></div>
-        <div class="field"><label for="editMinimumPayment">ยอดขั้นต่ำต่อครั้ง</label><input id="editMinimumPayment" type="number" min="0" step="0.01"></div>
-        <div id="editWeeklyField" class="field"><label for="editWeeklyDay">วันส่งยอด</label><select id="editWeeklyDay" onchange="calculateEditedDue()"><option value="1">วันจันทร์</option><option value="2">วันอังคาร</option><option value="3">วันพุธ</option><option value="4">วันพฤหัสบดี</option><option value="5">วันศุกร์</option><option value="6">วันเสาร์</option><option value="0">วันอาทิตย์</option></select></div>
-        <div id="editMonthlyField" class="field" hidden><label for="editMonthlyDay">วันที่ส่งยอด</label><select id="editMonthlyDay" onchange="calculateEditedDue()"></select></div>
-        <div id="editDailyField" class="field" hidden><label for="editDailyDue">วันส่งยอด</label><input id="editDailyDue" readonly value="ทุกวัน"></div>
-        <div class="field"><label for="editNextDueDate">วันที่ครบกำหนดครั้งถัดไป</label><input id="editNextDueDate" type="date" readonly><span id="editClosedContractHint" class="muted" style="font-size:12px" hidden>ปิดยอดแล้ว ไม่มีวันครบกำหนดถัดไป</span></div>
+  <div class="modal-box edit-customer-box">
+    <header class="edit-customer-header"><div><h2 id="editCustomerTitle">แก้ไขข้อมูลลูกค้า / เงื่อนไขการผ่อน</h2><span id="editCustomerCodeLabel" class="muted"></span></div><button type="button" aria-label="ปิดหน้าต่างแก้ไขลูกค้า" onclick="closeModal('editCustomerModal')">×</button></header>
+    <form id="editCustomerForm" onsubmit="saveCustomerEdit(event)" novalidate>
+      <div class="edit-customer-body">
+        <section><h3>ข้อมูลลูกค้า</h3><input id="editCustomerId" type="hidden" readonly><div class="form-grid edit-customer-grid">
+          <div class="field"><label for="editCustomerName">ชื่อ-นามสกุล *</label><input id="editCustomerName" required maxlength="200"></div>
+          <div class="field"><label for="editCustomerPhone">เบอร์ติดต่อ</label><input id="editCustomerPhone" type="tel"></div>
+          <div class="field"><label for="editCustomerAge">อายุ</label><input id="editCustomerAge" type="number" min="0" max="120" step="1"></div>
+          <div class="field"><label for="editCustomerNationality">สัญชาติ</label><select id="editCustomerNationality"></select></div>
+        </div></section>
+        <section id="editContractSection" class="edit-contract-section">
+          <div class="edit-contract-toolbar"><h3>เงื่อนไขการผ่อน</h3><div id="editContractSelectField"><label for="editContractSelect">เลือกสัญญา</label><select id="editContractSelect" onchange="changeEditedContract()"></select></div></div>
+          <div class="form-grid edit-customer-grid edit-product-fields"><div class="field"><label for="editProductSelect">สินค้า</label><select id="editProductSelect" onchange="changeEditedProduct()"></select></div><div class="field"><label for="editProductPrice">รายการราคา</label><select id="editProductPrice" onchange="changeEditedProductPrice()"></select></div><div class="field"><label for="editProductSalePrice">ราคาตามสัญญา</label><input id="editProductSalePrice" type="number" min="0.01" step="0.01" oninput="updateEditedProductPreview()"></div></div>
+          <p id="editProductEligibility" class="muted" role="status"></p><div id="editProductPreview" class="compact-product-summary"></div><p id="editProductCost" class="muted"></p>
+          <div id="editProductConfirmation" hidden><div class="field"><label for="editProductChangeReason">เหตุผลเปลี่ยนสินค้า / รายการราคา *</label><input id="editProductChangeReason" maxlength="1000" oninput="collectEditedProduct()"></div><label class="edit-product-attestation"><input id="editProductUndelivered" type="checkbox" onchange="collectEditedProduct()"> ยืนยันว่ายังไม่ได้ส่งมอบเครื่อง</label></div>
+          <div hidden><input id="editContractProduct" readonly><input id="editContractPriceName" readonly><input id="editContractBasePrice" readonly><input id="editContractSalePrice" readonly><input id="editContractPaid" readonly><input id="editContractBalance" readonly></div>
+          <div id="editContractSummary" class="edit-contract-summary"></div>
+          <div class="form-grid edit-customer-grid">
+            <div class="field"><label for="editContractStartDate">วันที่เปิดผ่อน *</label><input id="editContractStartDate" type="date" required onchange="calculateEditedDue()"></div>
+            <div class="field"><label for="editInstallmentType">ประเภทการผ่อน *</label><select id="editInstallmentType" required><option>ผ่อนไปใช้ไป</option><option>ผ่อนครบรับของ</option></select></div>
+            <div class="field"><label for="editFrequency">รอบส่งยอด *</label><select id="editFrequency" onchange="calculateEditedDue()"><option value="daily">รายวัน</option><option value="weekly">รายสัปดาห์</option><option value="monthly">รายเดือน</option></select></div>
+            <div class="field"><label for="editMinimumPayment">ยอดขั้นต่ำต่อครั้ง</label><input id="editMinimumPayment" type="number" min="0" step="0.01"></div>
+            <div id="editWeeklyField" class="field"><label for="editWeeklyDay">วันส่งยอด</label><select id="editWeeklyDay" onchange="calculateEditedDue()"><option value="1">วันจันทร์</option><option value="2">วันอังคาร</option><option value="3">วันพุธ</option><option value="4">วันพฤหัสบดี</option><option value="5">วันศุกร์</option><option value="6">วันเสาร์</option><option value="0">วันอาทิตย์</option></select></div>
+            <div id="editMonthlyField" class="field" hidden><label for="editMonthlyDay">วันที่ส่งยอด</label><select id="editMonthlyDay" onchange="calculateEditedDue()"></select></div>
+            <div id="editDailyField" class="field" hidden><label for="editDailyDue">วันส่งยอด</label><output id="editDailyDue">ทุกวัน</output></div>
+            <div class="field"><label for="editNextDueLabel">วันที่ครบกำหนดครั้งถัดไป</label><input id="editNextDueDate" type="hidden" readonly><output id="editNextDueLabel"></output><small id="editClosedContractHint" class="muted" hidden>ปิดยอดแล้ว ไม่มีวันครบกำหนดถัดไป</small></div>
+          </div>
+        </section>
+        <section id="customerDeletePanel" class="customer-delete-panel" hidden><div id="customerDeleteSummary"></div><p>ลูกค้าจะถูกนำออกจากรายการใช้งาน แต่ประวัติธุรกรรมและข้อมูลที่เกี่ยวข้องจะยังถูกเก็บไว้สำหรับตรวจสอบย้อนหลัง</p><label for="customerDeleteReason">เหตุผลการลบ *</label><textarea id="customerDeleteReason" rows="2" maxlength="1000" placeholder="ระบุเหตุผลการลบลูกค้า..."></textarea></section>
+        <p id="editCustomerError" class="form-error" role="alert"></p><p id="customerDeleteError" class="form-error" role="alert"></p>
       </div>
-    </div><p id="editCustomerError" class="form-error" role="alert"></p><div class="row" style="justify-content:flex-end;margin-top:18px"><button type="button" onclick="closeModal('editCustomerModal')">ยกเลิก</button><button type="submit" class="btn-primary">บันทึกข้อมูล</button></div></form>
+      <footer class="edit-customer-footer"><div class="customer-delete-control"><button id="customerDeleteButton" type="button" onclick="deleteCustomerFromEdit()" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg><span>ลบลูกค้า</span></button><small id="customerDeleteStatus" role="status"></small></div><div class="edit-customer-footer-actions"><button type="button" onclick="cancelCustomerEdit()">ยกเลิก</button><button id="editCustomerSave" type="submit" class="btn-primary">บันทึกข้อมูล</button></div></footer>
+    </form>
   </div>
 </div>
 
+<div id="archivedCustomersModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="archivedCustomersTitle">
+ <div class="modal-box"><h2 id="archivedCustomersTitle">ลูกค้าที่ลบ</h2><p class="muted">กู้คืนข้อมูลโดยไม่เปลี่ยนยอดเงินหรือประวัติเดิม</p><div id="archivedCustomersList"></div><form onsubmit="restoreArchivedCustomer(event)"><div id="customerRestoreFields" hidden><label for="customerRestoreReason">เหตุผลการกู้คืน *</label><textarea id="customerRestoreReason" maxlength="1000" rows="2" placeholder="ระบุเหตุผล..."></textarea></div><p id="customerRestoreError" class="form-error" role="alert"></p><div class="customer-restore-actions"><button type="button" onclick="closeModal('archivedCustomersModal')">ปิด</button><button id="customerRestoreSubmit" type="submit" class="btn-primary" hidden>ยืนยันการกู้คืน</button></div></form></div>
+</div>
 
 <div id="customerModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="customerModalTitle">
   <div class="modal-box" style="width:min(760px,100%);max-height:92vh;overflow:auto">
@@ -586,7 +589,7 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
 
       <div class="field customer-identity-field">
         <label for="customerNationality">สัญชาติ</label>
-        <input id="customerNationality" value="ไทย">
+        <select id="customerNationality"><option value="ไทย" selected>ไทย</option></select>
       </div>
 
       <div class="field customer-identity-field">
@@ -608,15 +611,17 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
       </div>
 
       <div class="field">
+        <label for="customerPrice">รายการราคา *</label>
+        <select id="customerPrice" required onchange="fillCustomerPrice()" disabled></select>
+      </div>
+      <div id="selectedProductImage" class="compact-product-summary full" role="group" aria-label="ข้อมูลสินค้าที่เลือก" hidden></div>
+      <div class="field" hidden>
         <label for="productDetails">ความจุ / รายละเอียด</label>
         <input id="productDetails" readonly placeholder="รายละเอียดจากสินค้าที่เลือก">
       </div>
-
-      <div class="field">
-        <label for="customerPrice">รายการราคา *</label>
-        <select id="customerPrice" required onchange="fillCustomerPrice()"></select>
-      </div>
-      <div class="field">
+      <div id="customerCapacityField" class="field" hidden><select id="customerCapacity" disabled aria-label="ความจุที่เลือก"></select></div>
+      <div id="customerColorField" class="field" hidden><select id="customerColor" disabled aria-label="สีที่เลือก"></select></div>
+      <div class="field" hidden>
         <label for="contractBasePrice">ราคาตั้งต้น</label><input id="contractBasePrice" type="number" readonly>
       </div>
       <div class="field">
@@ -715,6 +720,7 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
 </div>
 <div class="field">
   <label for="productCapacity">ความจุ</label><select id="productCapacity" onchange="handleProductOptionSelection('capacity')" aria-controls="capacityOptionEditor"></select>
+  <div id="capacityMulti" class="variant-multi" hidden></div>
   <div id="capacityOptionEditor" hidden>
     <label for="capacityOptionInput">ความจุใหม่</label><input id="capacityOptionInput" maxlength="100" oninput="this.setCustomValidity('')" onkeydown="handleProductOptionKey(event,'capacity')">
     <div class="row" style="margin-top:6px"><button type="button" onclick="addProductOption('capacity')">เพิ่มรายการ</button><button type="button" onclick="hideProductOption('capacity')">ยกเลิก</button></div>
@@ -722,6 +728,7 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
 </div>
 <div class="field">
   <label for="productColor">สี</label><select id="productColor" onchange="handleProductOptionSelection('color')" aria-controls="colorOptionEditor"></select>
+  <div id="colorMulti" class="variant-multi" hidden></div>
   <div id="colorOptionEditor" hidden>
     <label for="colorOptionInput">ชื่อสีใหม่</label><input id="colorOptionInput" maxlength="100" oninput="this.setCustomValidity('')" onkeydown="handleProductOptionKey(event,'color')">
     <div class="row" style="margin-top:6px"><button type="button" onclick="addProductOption('color')">เพิ่มรายการ</button><button type="button" onclick="hideProductOption('color')">ยกเลิก</button></div>
@@ -738,7 +745,9 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
 <div class="full form-heading">ข้อมูลขาย</div>
 <div class="field"><label for="productStatus">สถานะสินค้า</label><select id="productStatus"><option value="available">พร้อมขาย</option><option value="reserved">จองแล้ว</option><option value="sold">ขายแล้ว</option><option value="cancelled">ยกเลิก</option></select></div>
 </div>
-<div class="price-section"><div class="topbar"><h3 style="margin:0">รายการราคา</h3><button type="button" onclick="openPriceEditor('draft')">+ เพิ่มราคา</button></div><div class="table-wrap"><table><thead><tr><th>ชื่อราคา</th><th>ราคา</th><th>ต้นทุนรวม</th><th>กำไรคาดการณ์</th><th>Margin %</th><th>สถานะ</th><th>เมนู</th></tr></thead><tbody id="productPriceRows"></tbody></table></div></div>
+<div id="productColorImages" class="product-color-images full" hidden></div>
+<section id="productVariantSection" class="product-variant-section" hidden><h3>ตัวเลือกสินค้า</h3><div class="table-wrap"><table><thead><tr><th>ความจุ / สี</th><th>SKU</th><th>ใช้งาน</th></tr></thead><tbody id="productVariantRows"></tbody></table></div></section>
+<div class="price-section"><div class="topbar"><h3 style="margin:0">รายการราคา</h3><button type="button" onclick="openPriceEditor('draft')">+ เพิ่มราคา</button></div><div class="table-wrap"><table><thead><tr><th>สินค้า</th><th>ชื่อราคา</th><th>ราคา</th><th>ต้นทุนรวม</th><th>กำไรคาดการณ์</th><th>Margin %</th><th>สถานะ</th><th>เมนู</th></tr></thead><tbody id="productPriceRows"></tbody></table></div></div>
 <p id="productError" class="form-error" role="alert"></p>
 <div class="row" style="justify-content:flex-end;margin-top:18px"><button type="button" onclick="closeProduct()">ยกเลิก</button><button class="btn-primary" type="submit">บันทึกสินค้า</button></div>
 </form></div></div>
@@ -765,6 +774,7 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
   <div class="modal-box" style="width:min(860px,100%)">
     <div class="topbar"><h2 id="productImageTitle" style="margin:0">รูปสินค้า</h2><button type="button" onclick="closeModal('productImageModal')">ปิด</button></div>
     <img id="productLargeImage" class="product-full-image" alt="">
+    <div id="productImageUnavailable" class="muted" role="status" hidden>ไม่สามารถแสดงรูปสินค้า</div>
     <div class="row" style="justify-content:center;margin-top:12px"><button id="productImagePrevious" type="button" onclick="shiftProductImage(-1)" aria-label="รูปก่อนหน้า">←</button><span id="productImagePosition" class="muted" aria-live="polite"></span><button id="productImageNext" type="button" onclick="shiftProductImage(1)" aria-label="รูปถัดไป">→</button></div>
   </div>
 </div>
@@ -776,6 +786,7 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
 <div id="priceModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="priceModalTitle">
   <div class="modal-box"><h2 id="priceModalTitle" style="margin-top:0">เพิ่มรายการราคา</h2>
     <form id="priceForm" onsubmit="savePrice(event)"><div class="form-grid">
+      <div id="priceVariantField" class="field full" hidden><label for="priceVariant">ตัวเลือกสินค้า *</label><select id="priceVariant" disabled></select></div>
       <div class="field full"><label for="priceName">ประเภทราคา *</label><input id="priceName" required maxlength="100" oninput="this.setCustomValidity('')"></div>
       <div class="field"><label for="priceAmount">ราคาขาย *</label><input id="priceAmount" type="number" min="0.01" step="0.01" required oninput="calculatePriceProfit()"></div>
       <div class="field"><label for="priceEffectiveDate">วันที่เริ่มใช้</label><input id="priceEffectiveDate" type="date"></div>
@@ -801,11 +812,11 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
     <p id="milestoneProduct" class="muted milestone-product"></p>
     <div id="milestoneContractField" class="field" hidden><label for="milestoneContract">เลือกสัญญา</label><select id="milestoneContract" onchange="renderPaymentMilestone()"></select></div>
     <section aria-label="ยอดผ่อนปัจจุบัน" aria-live="polite">
-      <dl class="milestone-totals"><div><dt>ราคาที่ผ่อน</dt><dd id="milestoneSale"></dd></div><div><dt>ยอดสุทธิ</dt><dd id="milestonePaid"></dd></div><div><dt>ยอดคงเหลือ</dt><dd id="milestoneBalance"></dd></div></dl>
-      <div class="milestone-progress-line"><div id="milestoneProgress" class="progress" role="progressbar" aria-label="เปอร์เซ็นต์ผ่อนสุทธิ" aria-valuemin="0" aria-valuemax="100"><div id="milestoneProgressFill"></div></div><span id="milestonePercent"></span></div>
+      <dl class="milestone-totals"><div><dt>ราคาที่ผ่อน</dt><dd id="milestoneSale"></dd></div><div><dt>ส่งยอด</dt><dd id="milestonePaid"></dd></div><div><dt>ยอดคงเหลือ</dt><dd id="milestoneBalance"></dd></div></dl>
+      <div class="milestone-progress-line"><div id="milestoneProgress" class="progress" role="progressbar" aria-label="เปอร์เซ็นต์ผ่อน" aria-valuemin="0" aria-valuemax="100"><div id="milestoneProgressFill"></div></div><span id="milestonePercent"></span></div>
     </section>
     <p class="muted milestone-estimate">ยอดจ่ายเพิ่มเป็นประมาณการ หากไม่มีส่วนลดหรือดอกเบี้ยเพิ่มเติม โดยตรวจไม่ให้เกินยอดหนี้จริง</p>
-    <div class="table-wrap" role="region" aria-label="เป้าหมายการผ่อน" tabindex="0"><table class="milestone-table"><thead><tr><th>เป้าหมาย (%)</th><th>ยอดชำระสะสม<br>ที่ต้องถึง</th><th>ยอดคงเหลือ<br>เมื่อถึง<wbr><span class="milestone-nowrap">เป้าหมาย</span></th><th>ต้องจ่ายเพิ่ม</th></tr></thead><tbody id="milestoneRows" aria-live="polite"></tbody></table></div>
+    <div class="table-wrap" role="region" aria-label="เป้าหมายการผ่อน" tabindex="0"><table class="milestone-table"><thead><tr><th>เป้าหมาย</th><th title="ยอดที่ต้องชำระเพิ่มเพื่อถึงเป้าหมาย ตามลำดับตัดชำระเดิม">ส่งยอด</th><th>คงเหลือหลังจ่าย</th></tr></thead><tbody id="milestoneRows" aria-live="polite"></tbody></table></div>
   </div>
 </div>
 
@@ -899,7 +910,14 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
 <script src="contract-financial-core.js"></script>
 <script src="transaction-display-core.js"></script>
 <script src="payment-behavior-core.js"></script>
+<div id="attachmentEditModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="attachmentEditTitle">
+  <div class="modal-box attachment-modal"><form id="attachmentEditForm"><h2 id="attachmentEditTitle">แก้ไขเอกสาร</h2><label for="attachmentEditValue">ข้อมูลเอกสาร</label><textarea id="attachmentEditValue" rows="2"></textarea><p id="attachmentEditError" class="form-error" role="alert"></p><footer><button type="button" onclick="closeModal('attachmentEditModal')">ยกเลิก</button><button type="submit" class="btn-primary" id="attachmentEditSave">บันทึก</button></footer></form></div>
+</div>
+<div id="attachmentPreviewModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="attachmentPreviewTitle">
+  <div class="modal-box attachment-preview-modal"><div class="topbar"><h2 id="attachmentPreviewTitle">เอกสาร</h2><button type="button" aria-label="ปิด" onclick="closeModal('attachmentPreviewModal')">×</button></div><div id="attachmentPreviewBody" role="status"></div><footer><label>ขยายภาพ <input id="attachmentPreviewZoom" type="range" min="50" max="250" step="25" value="100" aria-label="ขยายภาพ"></label><button type="button" id="attachmentPreviewDownload">ดาวน์โหลด</button></footer></div>
+</div>
 <script src="customer-code-core.js"></script>
+<script src="product-variant-core.js"></script>
 <script src="crm.js"></script>
 <script src="customer-payments.js"></script>
 <script src="overdue-interest.js"></script>
@@ -918,6 +936,10 @@ th{color:var(--muted);font-weight:600;background:#fafafa}
 <script src="transaction-management.js"></script>
 <script src="overdue-overrides-ui.js"></script>
 <script src="payment-behavior-ui.js"></script>
+<script src="product-variants.js"></script>
+<script src="product-images.js"></script>
+<script src="searchable-dropdown.js"></script>
+<script src="customer-attachments.js"></script>
 <script>
 if(location.protocol!=='file:'){products.length=0;customers.length=0;contracts.length=0;transactions.length=0;}
 initializeCustomerWizard();initializePaymentData();

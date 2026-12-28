@@ -1,0 +1,544 @@
+{
+  "checkedAt": "2026-12-28T05:10:13.179Z",
+  "source": "Supabase REST OpenAPI with server-only credential; read-only metadata, no row data",
+  "tables": {
+    "contracts": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "customer_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "product_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "contract_no": {
+        "type": "string",
+        "format": "text"
+      },
+      "sale_price": {
+        "type": "number",
+        "format": "numeric"
+      },
+      "cost_snapshot": {
+        "type": "number",
+        "format": "numeric"
+      },
+      "contract_type": {
+        "type": "string",
+        "format": "text"
+      },
+      "frequency": {
+        "type": "string",
+        "format": "text"
+      },
+      "minimum_payment": {
+        "type": "number",
+        "format": "numeric"
+      },
+      "start_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "first_due_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "due_weekday": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "due_monthday": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "month_end": {
+        "type": "boolean",
+        "format": "boolean"
+      },
+      "delivery_target_pct": {
+        "type": "number",
+        "format": "numeric"
+      },
+      "status": {
+        "type": "string",
+        "format": "text"
+      },
+      "closed_at": {
+        "type": "string",
+        "format": "timestamp with time zone"
+      },
+      "created_at": {
+        "type": "string",
+        "format": "timestamp with time zone"
+      },
+      "product_name_snapshot": {
+        "type": "string",
+        "format": "text"
+      },
+      "product_details_snapshot": {
+        "type": "string",
+        "format": "text"
+      },
+      "price_name_snapshot": {
+        "type": "string",
+        "format": "text"
+      },
+      "base_price_snapshot": {
+        "type": "number",
+        "format": "numeric"
+      },
+      "cost_breakdown_snapshot": {
+        "format": "jsonb"
+      },
+      "calendar_snapshot": {
+        "format": "jsonb"
+      },
+      "interest_policy_history": {
+        "format": "jsonb"
+      },
+      "legal_interest_terms": {
+        "format": "jsonb"
+      },
+      "interest_accounting_mode": {
+        "type": "string",
+        "format": "text"
+      },
+      "metadata": {
+        "format": "jsonb"
+      },
+      "revision": {
+        "type": "integer",
+        "format": "int64"
+      },
+      "price_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "variant_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "sku_snapshot": {
+        "type": "string",
+        "format": "text"
+      },
+      "capacity_snapshot": {
+        "type": "string",
+        "format": "text"
+      },
+      "color_snapshot": {
+        "type": "string",
+        "format": "text"
+      }
+    },
+    "products": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "sku": {
+        "type": "string",
+        "format": "text"
+      },
+      "name": {
+        "type": "string",
+        "format": "text"
+      },
+      "capacity": {
+        "type": "string",
+        "format": "text"
+      },
+      "cost_price": {
+        "type": "number",
+        "format": "numeric"
+      },
+      "sale_price": {
+        "type": "number",
+        "format": "numeric"
+      },
+      "is_active": {
+        "type": "boolean",
+        "format": "boolean"
+      },
+      "created_at": {
+        "type": "string",
+        "format": "timestamp with time zone"
+      },
+      "image_path": {
+        "type": "string",
+        "format": "text"
+      },
+      "cost_detail": {
+        "format": "jsonb"
+      },
+      "legacy_product_id": {
+        "type": "string",
+        "format": "text"
+      },
+      "status": {
+        "type": "string",
+        "format": "text"
+      },
+      "images": {
+        "format": "jsonb"
+      },
+      "metadata": {
+        "format": "jsonb"
+      },
+      "next_variant_seq": {
+        "type": "integer",
+        "format": "int32"
+      }
+    },
+    "product_prices": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "product_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "legacy_price_id": {
+        "type": "string",
+        "format": "text"
+      },
+      "name": {
+        "type": "string",
+        "format": "text"
+      },
+      "sale_price": {
+        "type": "number",
+        "format": "numeric"
+      },
+      "total_cost": {
+        "type": "number",
+        "format": "numeric"
+      },
+      "cost_breakdown": {
+        "format": "jsonb"
+      },
+      "is_active": {
+        "type": "boolean",
+        "format": "boolean"
+      },
+      "created_at": {
+        "type": "string",
+        "format": "timestamp with time zone"
+      },
+      "variant_id": {
+        "type": "string",
+        "format": "uuid"
+      }
+    },
+    "product_variants": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "product_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "sku": {
+        "type": "string",
+        "format": "text"
+      },
+      "sequence_no": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "capacity": {
+        "type": "string",
+        "format": "text"
+      },
+      "color": {
+        "type": "string",
+        "format": "text"
+      },
+      "is_active": {
+        "type": "boolean",
+        "format": "boolean"
+      },
+      "created_at": {
+        "type": "string",
+        "format": "timestamp with time zone"
+      },
+      "metadata": {
+        "format": "jsonb"
+      }
+    },
+    "transactions": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "contract_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "method_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "created_by": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "related_transaction_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "type": {
+        "type": "string",
+        "format": "text"
+      },
+      "amount": {
+        "type": "number",
+        "format": "numeric"
+      },
+      "principal_delta": {
+        "type": "number",
+        "format": "numeric"
+      },
+      "interest_delta": {
+        "type": "number",
+        "format": "numeric"
+      },
+      "effective_at": {
+        "type": "string",
+        "format": "timestamp with time zone"
+      },
+      "created_at": {
+        "type": "string",
+        "format": "timestamp with time zone"
+      },
+      "note": {
+        "type": "string",
+        "format": "text"
+      },
+      "status": {
+        "type": "string",
+        "format": "text"
+      },
+      "idempotency_key": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "interest_basis": {
+        "type": "number",
+        "format": "numeric"
+      },
+      "rate": {
+        "type": "number",
+        "format": "numeric"
+      },
+      "days": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "receipt_no": {
+        "type": "string",
+        "format": "text"
+      },
+      "entry_mode": {
+        "type": "string",
+        "format": "text"
+      },
+      "approval_snapshot": {
+        "format": "jsonb"
+      },
+      "revision_metadata": {
+        "format": "jsonb"
+      },
+      "voided_at": {
+        "type": "string",
+        "format": "timestamp with time zone"
+      },
+      "voided_by": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "void_reason": {
+        "type": "string",
+        "format": "text"
+      },
+      "legacy_transaction_id": {
+        "type": "string",
+        "format": "text"
+      },
+      "transaction_type": {
+        "type": "string",
+        "format": "text"
+      },
+      "principal_amount": {
+        "type": "number",
+        "format": "numeric"
+      },
+      "interest_amount": {
+        "type": "number",
+        "format": "numeric"
+      },
+      "ledger_version": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "sequence_no": {
+        "type": "integer",
+        "format": "int64"
+      },
+      "transaction_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "transaction_time": {
+        "type": "string",
+        "format": "time without time zone"
+      },
+      "auto_note": {
+        "type": "string",
+        "format": "text"
+      },
+      "additional_note": {
+        "type": "string",
+        "format": "text"
+      },
+      "deleted_at": {
+        "type": "string",
+        "format": "timestamp with time zone"
+      },
+      "metadata": {
+        "format": "jsonb"
+      },
+      "revision": {
+        "type": "integer",
+        "format": "int64"
+      }
+    },
+    "interest_records": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "contract_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "source_transaction_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "gap_reference": {
+        "type": "string",
+        "format": "text"
+      },
+      "period_start": {
+        "type": "string",
+        "format": "date"
+      },
+      "period_end": {
+        "type": "string",
+        "format": "date"
+      },
+      "amount": {
+        "type": "number",
+        "format": "numeric"
+      },
+      "calculation_snapshot": {
+        "format": "jsonb"
+      },
+      "approval_snapshot": {
+        "format": "jsonb"
+      },
+      "approval_type": {
+        "type": "string",
+        "format": "text"
+      },
+      "policy_snapshot": {
+        "format": "jsonb"
+      },
+      "legal_terms_snapshot": {
+        "format": "jsonb"
+      },
+      "approved_by": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "updated_by": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "updated_at": {
+        "type": "string",
+        "format": "timestamp with time zone"
+      },
+      "revision_reason": {
+        "type": "string",
+        "format": "text"
+      },
+      "created_at": {
+        "type": "string",
+        "format": "timestamp with time zone"
+      },
+      "voided_at": {
+        "type": "string",
+        "format": "timestamp with time zone"
+      },
+      "void_reason": {
+        "type": "string",
+        "format": "text"
+      }
+    },
+    "audit_logs": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "actor_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "entity_type": {
+        "type": "string",
+        "format": "text"
+      },
+      "entity_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "action": {
+        "type": "string",
+        "format": "text"
+      },
+      "before_data": {
+        "format": "jsonb"
+      },
+      "after_data": {
+        "format": "jsonb"
+      },
+      "created_at": {
+        "type": "string",
+        "format": "timestamp with time zone"
+      },
+      "reason": {
+        "type": "string",
+        "format": "text"
+      },
+      "request_id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "entity_key": {
+        "type": "string",
+        "format": "text"
+      },
+      "metadata": {
+        "format": "jsonb"
+      }
+    }
+  }
+}

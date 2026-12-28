@@ -1,0 +1,258 @@
+{
+  "checkedAt": "2026-12-27T03:02:43.497Z",
+  "source": "Supabase REST OpenAPI (read-only, no row data)",
+  "tables": {
+    "products": {
+      "required": [
+        "id",
+        "images",
+        "metadata"
+      ],
+      "columns": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "default": "gen_random_uuid()",
+          "description": "Note:\nThis is a Primary Key.<pk/>"
+        },
+        "sku": {
+          "type": "string",
+          "format": "text"
+        },
+        "name": {
+          "type": "string",
+          "format": "text"
+        },
+        "capacity": {
+          "type": "string",
+          "format": "text"
+        },
+        "cost_price": {
+          "type": "number",
+          "format": "numeric"
+        },
+        "sale_price": {
+          "type": "number",
+          "format": "numeric"
+        },
+        "is_active": {
+          "type": "boolean",
+          "format": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "timestamp with time zone"
+        },
+        "image_path": {
+          "type": "string",
+          "format": "text"
+        },
+        "cost_detail": {
+          "format": "jsonb"
+        },
+        "legacy_product_id": {
+          "type": "string",
+          "format": "text"
+        },
+        "status": {
+          "type": "string",
+          "format": "text"
+        },
+        "images": {
+          "format": "jsonb"
+        },
+        "metadata": {
+          "format": "jsonb"
+        }
+      }
+    },
+    "product_variants": null,
+    "product_prices": {
+      "required": [
+        "id",
+        "product_id",
+        "name",
+        "sale_price",
+        "cost_breakdown",
+        "is_active",
+        "created_at"
+      ],
+      "columns": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "default": "gen_random_uuid()",
+          "description": "Note:\nThis is a Primary Key.<pk/>"
+        },
+        "product_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Note:\nThis is a Foreign Key to `products.id`.<fk table='products' column='id'/>"
+        },
+        "legacy_price_id": {
+          "type": "string",
+          "format": "text"
+        },
+        "name": {
+          "type": "string",
+          "format": "text"
+        },
+        "sale_price": {
+          "type": "number",
+          "format": "numeric"
+        },
+        "total_cost": {
+          "type": "number",
+          "format": "numeric"
+        },
+        "cost_breakdown": {
+          "format": "jsonb"
+        },
+        "is_active": {
+          "type": "boolean",
+          "format": "boolean",
+          "default": true
+        },
+        "created_at": {
+          "type": "string",
+          "format": "timestamp with time zone",
+          "default": "now()"
+        }
+      }
+    },
+    "contracts": {
+      "required": [
+        "id",
+        "customer_id",
+        "product_id",
+        "sale_price",
+        "frequency",
+        "metadata",
+        "revision"
+      ],
+      "columns": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "default": "gen_random_uuid()",
+          "description": "Note:\nThis is a Primary Key.<pk/>"
+        },
+        "customer_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Note:\nThis is a Foreign Key to `customers.id`.<fk table='customers' column='id'/>"
+        },
+        "product_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Note:\nThis is a Foreign Key to `products.id`.<fk table='products' column='id'/>"
+        },
+        "contract_no": {
+          "type": "string",
+          "format": "text"
+        },
+        "sale_price": {
+          "type": "number",
+          "format": "numeric"
+        },
+        "cost_snapshot": {
+          "type": "number",
+          "format": "numeric"
+        },
+        "contract_type": {
+          "type": "string",
+          "format": "text"
+        },
+        "frequency": {
+          "type": "string",
+          "format": "text"
+        },
+        "minimum_payment": {
+          "type": "number",
+          "format": "numeric"
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "first_due_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "due_weekday": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "due_monthday": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "month_end": {
+          "type": "boolean",
+          "format": "boolean"
+        },
+        "delivery_target_pct": {
+          "type": "number",
+          "format": "numeric"
+        },
+        "status": {
+          "type": "string",
+          "format": "text"
+        },
+        "closed_at": {
+          "type": "string",
+          "format": "timestamp with time zone"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "timestamp with time zone"
+        },
+        "product_name_snapshot": {
+          "type": "string",
+          "format": "text"
+        },
+        "product_details_snapshot": {
+          "type": "string",
+          "format": "text"
+        },
+        "price_name_snapshot": {
+          "type": "string",
+          "format": "text"
+        },
+        "base_price_snapshot": {
+          "type": "number",
+          "format": "numeric"
+        },
+        "cost_breakdown_snapshot": {
+          "format": "jsonb"
+        },
+        "calendar_snapshot": {
+          "format": "jsonb"
+        },
+        "interest_policy_history": {
+          "format": "jsonb"
+        },
+        "legal_interest_terms": {
+          "format": "jsonb"
+        },
+        "interest_accounting_mode": {
+          "type": "string",
+          "format": "text"
+        },
+        "metadata": {
+          "format": "jsonb"
+        },
+        "revision": {
+          "type": "integer",
+          "format": "int64",
+          "default": 0
+        },
+        "price_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Note:\nThis is a Foreign Key to `product_prices.id`.<fk table='product_prices' column='id'/>"
+        }
+      }
+    }
+  }
+}

@@ -40,6 +40,7 @@ function validateCustomerWizardStep(step){
   const controls=[...el('customerStep'+step).querySelectorAll('input,select,textarea')];
   const invalid=controls.find(control=>!control.disabled&&!control.checkValidity());
   if(invalid){showCustomerWizardStep(step);invalid.reportValidity();return false;}
+  if(step===2&&!selectedPriceSnapshot){showCustomerWizardStep(2);el('customerError').textContent='กรุณาเลือกสินค้าและรายการราคาที่เปิดใช้งานก่อนดำเนินการต่อ';const target=el('customerPriceSearch')&&!el('customerPriceSearch').disabled?el('customerPriceSearch'):el('customerProductSearch')||el('customerProduct');target.focus();return false;}
   if(step===1&&!el('customerName').value.trim()){showCustomerWizardStep(1);el('customerName').setCustomValidity('กรุณากรอกชื่อ-นามสกุล');el('customerName').reportValidity();return false;}
   return true;
 }
@@ -49,7 +50,7 @@ function validateCustomerWizard(){
   return true;
 }
 function renderCustomerWizardSummary(){
-  const product=products.find(p=>p.id===el('customerProduct').value),frequency=el('frequency').value;
+  const product=customerProductSelection().product,frequency=el('frequency').value;
   const day=frequency==='daily'?'ทุกวัน':el(frequency==='weekly'?'weeklyDay':'monthlyDay').selectedOptions[0]?.textContent||'-';
   const values=[['ลูกค้า',`${el('customerName').value||'-'} (#${el('customerId').value})`],['สินค้า',[product?.name,el('productDetails').value].filter(Boolean).join(' · ')||'-'],['รายการราคา',selectedPriceSnapshot?.name||'-'],['ราคาตั้งต้น',money(el('contractBasePrice').value)+' บาท'],['ราคาตามสัญญา',money(el('contractPrice').value)+' บาท'],['ประเภทการผ่อน',el('installmentType').value],['วันที่เริ่มผ่อน',displayDate(el('startDate').value)],['รอบส่งยอด',el('frequency').selectedOptions[0].textContent],['วันส่งยอด',day],['ยอดขั้นต่ำ',money(el('minimumPayment').value)+' บาท'],['ครบกำหนดถัดไป',displayDate(el('nextDueDate').value)],['ของแถม',el('giftText').value||'-'],['หมายเหตุ',el('contractNote').value||'-']];
   const discount=Number(el('initialDiscount').value)||0;

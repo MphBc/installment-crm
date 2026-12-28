@@ -380,16 +380,16 @@ test('row amounts and cash progress use only the displayed contract when a custo
   a.run("recordContractTransaction(contracts[0],'discount','2026-12-05',100,null,'Discount');contracts.push({...contracts[0],id:'C100',sale_price:1000});recordContractTransaction(contracts.at(-1),'payment','2026-12-05',200,'cash','');setTestDue(contracts.at(-1),'2026-12-10')");
   const before=a.run('JSON.stringify([contracts,transactions])');
   const totals=a.run("customerFollowUpRows('2501','','all')[0].totals");
-  assert.equal(totals.paid,17300);assert.equal(totals.discount,100);assert.equal(totals.balance,32400);
-  assert.equal(totals.progress,17300/49900*100);
+  assert.equal(totals.paid,17500);assert.equal(totals.discount,100);assert.equal(totals.balance,32400);
+  assert.equal(totals.progress,17500/49900*100);
   assert.equal(a.run('JSON.stringify([contracts,transactions])'),before);
   a.run("todayBangkok=()=> '2026-12-05'");a.node('customerSearch').value='2501';a.node('customerDueFilter').value='all';
   a.run('originalRenderCustomerRows()');
   const html=a.node('customerRows').innerHTML;
-  assert.match(html,/เปอร์เซ็นต์ผ่อนสุทธิ/);
-  assert.match(html,/customer-paid">฿17,300/);assert.match(html,/<strong>฿32,400/);
-  assert.match(html,/ยอดเฉพาะสัญญา #C001/);assert.match(html,/aria-valuenow="34.7"/);
-  assert.match(html,/customer-progress-percent" aria-hidden="true">34.7%/);
+  assert.match(html,/เปอร์เซ็นต์ผ่อน/);
+  assert.match(html,/customer-paid">฿17,500/);assert.match(html,/<strong>฿32,400/);
+  assert.match(html,/ยอดเฉพาะสัญญา #C001/);assert.match(html,/aria-valuenow="35.1"/);
+  assert.match(html,/customer-progress-percent" aria-hidden="true">35.1%/);
   assert.match(html,/data-quick-contract="C001"/);
   a.run("setTestDue(contracts[0],'2026-12-10');setTestDue(contracts.at(-1),'2026-12-05')");
   a.node('customerDueFilter').value='today';a.run('originalRenderCustomerRows()');
@@ -407,10 +407,10 @@ test('overdue days use calendar dates and compact totals reflect discount payoff
   assert.match(a.node('customerRows').innerHTML,/ขาดส่ง 48 วัน/);
   assert.doesNotMatch(a.node('customerRows').innerHTML,/ขั้นต่ำ|customer-minimum/);assert.equal(a.run("contracts.find(c=>c.id==='C001').minimum_payment"),200);
   a.run("recordContractTransaction(contracts[0],'discount','2026-12-05',32500,null,'Close');refreshContractTotals();renderCustomerRows()");
-  assert.match(a.node('customerRows').innerHTML,/customer-paid financial-negative">฿-15,100/);
+  assert.match(a.node('customerRows').innerHTML,/customer-paid">฿49,900/);
   assert.match(a.node('customerRows').innerHTML,/<strong>฿0/);
-  assert.match(a.node('customerRows').innerHTML,/aria-valuenow="0.0"/);
-  assert.match(a.node('customerRows').innerHTML,/customer-progress-percent" aria-hidden="true">-30.3%/);
+  assert.match(a.node('customerRows').innerHTML,/aria-valuenow="100.0"/);
+  assert.match(a.node('customerRows').innerHTML,/customer-progress-percent" aria-hidden="true">100.0%/);
   assert.match(a.node('customerRows').innerHTML,/ปิดยอดแล้ว/);
   assert.doesNotMatch(a.node('customerRows').innerHTML,/ขาดส่ง 48 วัน/);
   const id=a.run('transactions.at(-1).id');a.edit(id,{paymentAmount:32499.9});a.save();
@@ -724,7 +724,7 @@ test('popup reuses cash-only progress and hides preview-only allocation from the
   a.record('2026-11-17',100);
   a.run("recordContractTransaction(overdueTestContract,'discount','2026-11-18',100,null,'discount');refreshContractTotals()");
   a.context.openQuickPayment('2700','C200');
-  assert.match(a.node('quickPaymentCard').innerHTML,/aria-valuenow="0.0"/);
+  assert.match(a.node('quickPaymentCard').innerHTML,/aria-valuenow="20.0"/);
   a.policy({rate:1,period:'yearly',collection_enabled:true,legal_confirmed:true});
   a.node('paymentAmount').value='100';a.context.updateQuickPaymentAmount();
   assert.equal(a.node('paymentAllocationPreview').hidden,true);
@@ -985,23 +985,23 @@ test('milestones match the 24900 sale and 7470 principal example exactly',()=>{
   assert.equal(a.run('JSON.stringify([contracts,transactions])'),before);
 });
 
-test('milestones exclude actual interest and discounts from cash progress, respect discounted balances and unreachable targets',()=>{
+test('milestones include principal discounts, exclude actual interest from progress and respect real discounted balances',()=>{
   const a=overdueApp({sale_price:24900});a.record('2026-12-01',7470);
   a.run("Object.assign(transactions.at(-1),{amount:7970,interest_amount:500});recordContractTransaction(overdueTestContract,'discount','2026-12-02',10000,null,'discount');refreshContractTotals()");
   let data=a.run('calculatePaymentMilestones(overdueTestContract)');
-  assert.equal(data.paid,-1530);assert.equal(data.progress,-1530/24900*100);assert.equal(data.balance,7430);
-  assert.equal(data.rows[1].additionalPayment,10245);assert.equal(data.rows[1].targetBalance,0);
-  assert.equal(data.rows[6].additionalPayment,16470);assert.equal(data.rows[6].attainable,false);assert.equal(data.rows[6].targetBalance,0);
+  assert.equal(data.paid,17470);assert.equal(data.progress,17470/24900*100);assert.equal(data.balance,7430);
+  assert.equal(data.rows[1].additionalPayment,0);assert.equal(data.rows[1].targetBalance,7430);
+  assert.equal(data.rows[6].additionalPayment,0);assert.equal(data.rows[6].attainable,true);assert.equal(data.rows[6].targetBalance,7430);
   a.run("recordContractTransaction(overdueTestContract,'discount','2026-12-03',7430,null,'close');refreshContractTotals()");
   data=a.run('calculatePaymentMilestones(overdueTestContract)');
-  assert.equal(data.balance,0);assert.equal(data.rows[0].reached,false);assert.ok(data.rows.slice(1).every(row=>!row.attainable&&!row.isNext));
+  assert.equal(data.balance,0);assert.equal(data.rows[0].reached,true);assert.ok(data.rows.slice(1).every(row=>row.reached&&row.attainable&&!row.isNext));
 });
 
 test('milestones use cents rounding, validate the shared percentage configuration and handle zero or invalid prices',()=>{
   const a=overdueApp({sale_price:1.01});a.record('2026-12-01',0.1);
   const data=a.run('calculatePaymentMilestones(overdueTestContract,[60,35,35,-1,101,NaN])');
   assert.deepEqual(Array.from(data.rows,row=>row.percent),[35,60]);
-  assert.equal(data.rows[0].targetAmount,0.35);assert.equal(data.rows[0].additionalPayment,0.25);assert.equal(data.rows[0].targetBalance,0.66);
+  assert.equal(data.rows[0].targetAmount,0.35);assert.equal(data.rows[0].additionalPayment,0.26);assert.equal(data.rows[0].targetBalance,0.65);
   a.run('paymentMilestoneConfig.targets=[25,75]');assert.equal(a.run('calculatePaymentMilestones(overdueTestContract).rows.length'),2);
   for(const price of [0,-10,NaN]){a.run(`overdueTestContract.sale_price=${price}`);const invalid=a.run('calculatePaymentMilestones(overdueTestContract)');assert.equal(invalid.valid,false);assert.equal(invalid.progress,0);assert.equal(invalid.rows.length,0);}
   assert.equal(a.run('calculatePaymentMilestones(null).valid'),false);
@@ -1041,7 +1041,7 @@ test('customer installment card preserves actual net/debt, escapes product text 
   const a=overdueApp({sale_price:1000,interest_accounting_mode:'recorded'});a.record('2026-12-01',900);
   a.run("overdueTestContract.product_name='<img src=x onerror=alert(1)>';overdueTestContract.details='256GB & WiFi';Object.assign(transactions.at(-1),{interest_records:[{id:'CARD-FEE',amount_cents:50000}]});refreshContractTotals()");
   const before=a.run('JSON.stringify([contracts,transactions])'),card=a.run('contractCardMarkup(overdueTestContract,true,true)'),detail=a.run('contractCardMarkup(overdueTestContract,false,false)');
-  assert.match(card,/installment-product-card/);assert.match(card,/&lt;img src=x onerror=alert\(1\)&gt;/);assert.match(card,/256GB &amp; WiFi/);assert.match(card,/>140.0%<\/dd>/);assert.match(card,/width:100%/);assert.match(card,/฿600/);assert.doesNotMatch(card,/customer-progress-percent/);assert.match(card,/data-edit-installment-contract="C200"/);
+  assert.match(card,/installment-product-card/);assert.match(card,/&lt;img src=x onerror=alert\(1\)&gt;/);assert.match(card,/256GB &amp; WiFi/);assert.match(card,/>90.0%<\/dd>/);assert.match(card,/width:90%/);assert.match(card,/฿600/);assert.doesNotMatch(card,/customer-progress-percent/);assert.doesNotMatch(card,/data-edit-installment-contract|data-edit-installment-customer/);
   assert.match(detail,/contract-financial-summary/);assert.doesNotMatch(detail,/installment-product-card/);assert.equal(a.run('JSON.stringify([contracts,transactions])'),before);
   a.run("recordContractTransaction(overdueTestContract,'discount','2026-12-02',100,null,'Close principal');refreshContractTotals()");
   assert.ok(a.run('calculateContractFinancials(overdueTestContract.id).outstandingBalance')>0); // Interest debt never disappears because a display ratio exceeds 100%.

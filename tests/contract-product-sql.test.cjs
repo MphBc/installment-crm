@@ -1,0 +1,45 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+test('reviewed SQL enables only unpaid, explicitly undelivered revisions and rolls back functions without touching data',{skip:!process.env.CRM_PGLITE_MODULE},async()=>{
+ const {PGlite}=require(process.env.CRM_PGLITE_MODULE),db=new PGlite(),id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0'),actor=id(1),p=id(2),v=id(3),price=id(4),c=id(5),v2=id(6),price2=id(7);
+ try{
+  await db.exec(`CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role;CREATE SCHEMA crm_migration;
+   CREATE TABLE crm_migration.journal(migration_id text PRIMARY KEY,state text,baseline jsonb,cast_backup jsonb,post_hashes jsonb);
+   CREATE TABLE public.profiles(id uuid PRIMARY KEY,role text,is_active boolean);
+   CREATE TABLE public.products(id uuid PRIMARY KEY,name text,is_active boolean,status text);
+   CREATE TABLE public.product_variants(id uuid PRIMARY KEY,product_id uuid,sku text,capacity text,color text,is_active boolean);
+   CREATE TABLE public.product_prices(id uuid PRIMARY KEY,product_id uuid,variant_id uuid,name text,sale_price numeric,total_cost numeric,is_active boolean);
+   CREATE TABLE public.contracts(id uuid PRIMARY KEY,customer_id uuid,contract_no text,product_id uuid,price_id uuid,variant_id uuid,sku_snapshot text,capacity_snapshot text,color_snapshot text,product_name_snapshot text,product_details_snapshot text,price_name_snapshot text,base_price_snapshot numeric,sale_price numeric,cost_snapshot numeric,cost_breakdown_snapshot jsonb,legal_interest_terms jsonb,metadata jsonb);
+   CREATE TABLE public.transactions(id uuid PRIMARY KEY,contract_id uuid);CREATE TABLE public.interest_records(id uuid PRIMARY KEY,contract_id uuid,amount numeric);
+   CREATE TABLE public.app_settings(key text PRIMARY KEY,value jsonb,updated_by uuid,updated_at timestamptz);
+   CREATE TABLE public.audit_logs(actor_id uuid,entity_type text,entity_key text,action text,before_data jsonb,after_data jsonb,reason text,request_id uuid,metadata jsonb,created_at timestamptz);
+   CREATE FUNCTION crm_migration.backend_actor(uuid,uuid) RETURNS text LANGUAGE sql AS 'SELECT role FROM public.profiles WHERE id=$1 AND is_active';
+   CREATE FUNCTION public.crm_backend_snapshot(p_actor uuid,p_session uuid,p_request_key text) RETURNS jsonb LANGUAGE plpgsql AS $$BEGIN RETURN jsonb_build_object('catalog_variant_version',1,'tables',jsonb_build_object());END$$;
+  `);
+  const rpcSource=fs.readFileSync(path.join(__dirname,'../supabase/rpc/06_backend_adapter.sql'),'utf8'),commit=rpcSource.match(/CREATE OR REPLACE FUNCTION public\.crm_backend_commit\([\s\S]*?END \$fn\$;/)[0];await db.exec(commit);
+  const variants=fs.readFileSync(path.join(__dirname,'../supabase/product-variants/02_schema_migration.sql'),'utf8'),guard=[...variants.matchAll(/EXECUTE \$ddl\$([\s\S]*?)\$ddl\$;/g)].map(m=>m[1]).find(s=>s.includes('guard_variant_contract'));
+  await db.exec(guard);await db.exec('CREATE TRIGGER crm_contract_variant_guard BEFORE INSERT OR UPDATE ON contracts FOR EACH ROW EXECUTE FUNCTION crm_migration.guard_variant_contract()');
+  await db.query("INSERT INTO profiles VALUES($1,'admin',true)",[actor]);await db.query("INSERT INTO products VALUES($1,'Device',true,'available')",[p]);
+  await db.query("INSERT INTO product_variants VALUES($1,$2,'SKU-01','128GB','Blue',true),($3,$2,'SKU-02','256GB','Black',true)",[v,p,v2]);await db.query("INSERT INTO product_prices VALUES($1,$2,$3,'First',10000,6000,true),($4,$2,$5,'Second',12000,7000,true)",[price,p,v,price2,v2]);
+  const before={product_id:'P1',price_id:'PR1',sale_price:10000},model={...before,id:'C1',product_revisions:[]};
+  await db.query("INSERT INTO contracts(id,customer_id,contract_no,product_id,price_id,variant_id,sku_snapshot,capacity_snapshot,color_snapshot,product_name_snapshot,product_details_snapshot,price_name_snapshot,base_price_snapshot,sale_price,cost_snapshot,metadata) VALUES($1,$2,'C1',$3,$4,$5,'SKU-01','128GB','Blue','Device','128GB / Blue','First',10000,10000,6000,$6)",[c,id(9),p,price,v,{crm:{model}}]);
+  await assert.rejects(db.query('UPDATE contracts SET variant_id=$1 WHERE id=$2',[v2,c]),/immutable/);
+  const folder=path.join(__dirname,'../supabase/contract-product-edit'),sql=fs.readFileSync(path.join(folder,'02_enable_unpaid_product_edit.sql'),'utf8').replace('REPLACE_WITH_ADMIN_PROFILE_UUID',actor);await db.exec(sql);
+  const marker=(await db.query('SELECT crm_backend_snapshot($1,$2,NULL) AS data',[actor,id(8)])).rows[0].data;assert.equal(marker.contract_product_change_version,1);
+  const makeModel=(revisionActor=actor)=>({id:'C1',product_id:'P1',price_id:'PR2',sale_price:12000,product_revisions:[{before,after:{product_id:'P1',price_id:'PR2',sale_price:12000},actor_id:revisionActor,confirmed_undelivered:true,reason:'Reviewed',created_at:'2026-12-28T05:00:00Z'}]});
+  const update=async value=>db.query("UPDATE contracts SET variant_id=$1,price_id=$2,sku_snapshot='SKU-02',capacity_snapshot='256GB',color_snapshot='Black',price_name_snapshot='Second',base_price_snapshot=12000,sale_price=12000,cost_snapshot=7000,metadata=$3 WHERE id=$4",[v2,price2,{crm:{model:value}},c]);
+  await assert.rejects(update(makeModel()),/backend product-edit actor/);
+  await db.query("SELECT set_config('crm.contract_product.actor',$1,false)",[actor]);await assert.rejects(update(makeModel(id(99))),/revision evidence/);
+  await db.query('INSERT INTO transactions VALUES($1,$2)',[id(10),c]);await assert.rejects(update(makeModel()),/Existing history/);await db.query('DELETE FROM transactions WHERE id=$1',[id(10)]);
+  await db.query('INSERT INTO interest_records(id,contract_id) VALUES($1,$2)',[id(11),c]);await assert.rejects(update(makeModel()),/Existing history/);await db.query('DELETE FROM interest_records WHERE id=$1',[id(11)]);
+  const unconfirmed=makeModel();unconfirmed.product_revisions[0].confirmed_undelivered=false;await assert.rejects(update(unconfirmed),/revision evidence/);
+  await db.query("SELECT set_config('crm.contract_product.actor','',false)");
+  const current=(await db.query('SELECT * FROM contracts WHERE id=$1',[c])).rows[0],next={...current,variant_id:v2,price_id:price2,sku_snapshot:'SKU-02',capacity_snapshot:'256GB',color_snapshot:'Black',price_name_snapshot:'Second',base_price_snapshot:12000,sale_price:12000,cost_snapshot:7000,metadata:{crm:{model:makeModel()}}},changes={rows:{contracts:[next]},aux:{},audits:[{action:'contract.product_change',entity_key:'C1',before:model,after:makeModel(),actor_name:'Admin'}],revision:1};
+  const call=(value,key='product-edit-request-key',revision=0)=>db.query('SELECT crm_backend_commit($1,$2,$3,$4,$5,$6,$7,$8) AS data',[actor,id(8),revision,key,'a'.repeat(64),'POST /api/catalog',value,{ok:true}]);
+  await assert.rejects(call({...changes,rows:{contracts:[{...next,sku_snapshot:'WRONG'}]}}),/snapshots do not match/);assert.equal((await db.query("SELECT count(*)::integer AS n FROM audit_logs WHERE action='contract.product_change'")).rows[0].n,0);
+  assert.equal((await call(changes)).rows[0].data.replayed,false);assert.equal((await call(changes)).rows[0].data.replayed,true);await assert.rejects(call(changes,'another-product-request',0),error=>error.code==='40001');assert.equal((await db.query("SELECT count(*)::integer AS n FROM audit_logs WHERE action='contract.product_change'")).rows[0].n,1);assert.equal((await db.query('SELECT sale_price FROM contracts WHERE id=$1',[c])).rows[0].sale_price,'12000');
+  await db.exec(fs.readFileSync(path.join(folder,'03_postcheck.sql'),'utf8'));
+  assert.equal((await db.query("SELECT has_function_privilege('authenticated','public.crm_backend_commit(uuid,uuid,bigint,text,text,text,jsonb,jsonb)','EXECUTE') AS allowed")).rows[0].allowed,false);
+  const saved=(await db.query('SELECT * FROM contracts')).rows;await db.exec(fs.readFileSync(path.join(folder,'04_rollback.sql'),'utf8'));assert.deepEqual((await db.query('SELECT * FROM contracts')).rows,saved);assert.equal((await db.query('SELECT crm_backend_snapshot($1,$2,NULL) AS data',[actor,id(8)])).rows[0].data.contract_product_change_version,undefined);
+ }finally{await db.close();}
+});

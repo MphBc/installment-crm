@@ -1,0 +1,48 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+test('manual business reset is guarded/atomic, preserves Auth/config/audit, revokes old sessions and restores financial guards',{skip:!process.env.CRM_PGLITE_MODULE},async()=>{
+ const {PGlite}=require(process.env.CRM_PGLITE_MODULE),db=new PGlite(),actor='00000000-0000-0000-0000-000000000001',folder=path.join(__dirname,'../supabase/maintenance/business-reset'),template=fs.readFileSync(path.join(folder,'02_clear_business_data.sql'),'utf8'),approved=template.replace('REPLACE_WITH_ADMIN_PROFILE_UUID',actor).replace("'crm.reset.confirmation','REVIEW_ONLY'","'crm.reset.confirmation','CLEAR_CRM_BUSINESS_DATA'");
+ const targets=['products','product_variants','product_prices','customers','contracts','transactions','interest_records','payment_gap_overrides','contract_documents','customer_attachments'];
+ const runFails=async(sql,pattern)=>{await assert.rejects(db.exec(sql),pattern);await db.exec('ROLLBACK');assert.equal((await db.query('SELECT count(*)::integer AS n FROM transactions')).rows[0].n,1);assert.deepEqual((await db.query("SELECT tgenabled FROM pg_trigger WHERE tgname IN ('crm_v1_transaction_no_truncate','crm_v1_interest_no_truncate') ORDER BY tgname")).rows.map(r=>r.tgenabled),['O','O']);};
+ try{
+  await db.exec(`CREATE SCHEMA auth;CREATE SCHEMA storage;
+   CREATE TABLE auth.users(id uuid PRIMARY KEY);CREATE TABLE profiles(id uuid PRIMARY KEY REFERENCES auth.users(id),role text,is_active boolean,display_name text);
+   CREATE TABLE products(id integer PRIMARY KEY);CREATE TABLE product_variants(id integer PRIMARY KEY,product_id integer REFERENCES products(id));
+   CREATE TABLE product_prices(id integer PRIMARY KEY,product_id integer REFERENCES products(id),variant_id integer REFERENCES product_variants(id));
+   CREATE TABLE customers(id integer PRIMARY KEY);CREATE TABLE contracts(id integer PRIMARY KEY,customer_id integer REFERENCES customers(id),product_id integer REFERENCES products(id),price_id integer REFERENCES product_prices(id));
+   CREATE TABLE transactions(id integer PRIMARY KEY,contract_id integer REFERENCES contracts(id));CREATE TABLE interest_records(id integer PRIMARY KEY,contract_id integer REFERENCES contracts(id),source_transaction_id integer REFERENCES transactions(id));
+   CREATE TABLE payment_gap_overrides(id integer PRIMARY KEY,contract_id integer REFERENCES contracts(id),source_transaction_id integer REFERENCES transactions(id));
+   CREATE TABLE contract_templates(id integer PRIMARY KEY);CREATE TABLE payment_methods(id integer PRIMARY KEY);
+   CREATE TABLE contract_documents(id integer PRIMARY KEY,contract_id integer REFERENCES contracts(id),template_id integer REFERENCES contract_templates(id),storage_path text);
+   CREATE TABLE customer_attachments(id integer PRIMARY KEY,customer_id integer REFERENCES customers(id),contract_id integer REFERENCES contracts(id));
+   CREATE TABLE storage.objects(bucket_id text,name text);
+   CREATE TABLE app_settings(key text PRIMARY KEY,value jsonb,updated_by uuid REFERENCES profiles(id),updated_at timestamptz);
+   CREATE TABLE audit_logs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),actor_id uuid REFERENCES profiles(id),entity_type text,entity_key text,action text,before_data jsonb,after_data jsonb,reason text,metadata jsonb,created_at timestamptz);
+   CREATE FUNCTION guard_finance() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN IF TG_OP IN ('DELETE','TRUNCATE') THEN RAISE EXCEPTION 'No direct financial deletion';END IF;RETURN NEW;END$$;
+   CREATE TRIGGER crm_v1_transaction_no_truncate BEFORE TRUNCATE ON transactions FOR EACH STATEMENT EXECUTE FUNCTION guard_finance();
+   CREATE TRIGGER crm_v1_interest_no_truncate BEFORE TRUNCATE ON interest_records FOR EACH STATEMENT EXECUTE FUNCTION guard_finance();
+   CREATE TRIGGER row_financial_guard BEFORE DELETE ON transactions FOR EACH ROW EXECUTE FUNCTION guard_finance();
+   CREATE FUNCTION guard_audit() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'Immutable audit';END$$;
+   CREATE TRIGGER audit_row_guard BEFORE UPDATE OR DELETE ON audit_logs FOR EACH ROW EXECUTE FUNCTION guard_audit();
+   CREATE TRIGGER audit_no_truncate BEFORE TRUNCATE ON audit_logs FOR EACH STATEMENT EXECUTE FUNCTION guard_audit();
+  `);
+  for(const table of targets)await db.exec('ALTER TABLE '+table+' ENABLE ROW LEVEL SECURITY');
+  await db.query('INSERT INTO auth.users VALUES($1)',[actor]);await db.query("INSERT INTO profiles VALUES($1,'admin',true,'Admin')",[actor]);
+  await db.exec("INSERT INTO products VALUES(1);INSERT INTO product_variants VALUES(1,1);INSERT INTO product_prices VALUES(1,1,1);INSERT INTO customers VALUES(1);INSERT INTO contracts VALUES(1,1,1,1);INSERT INTO transactions VALUES(1,1);INSERT INTO interest_records VALUES(1,1,1);INSERT INTO payment_gap_overrides VALUES(1,1,1);INSERT INTO contract_templates VALUES(1);INSERT INTO payment_methods VALUES(1);INSERT INTO contract_documents VALUES(1,1,1,'documents/1.pdf');INSERT INTO customer_attachments VALUES(1,1,1);");
+  const runtime={revision:20,aux:{settings:{customer_code_running:'123',public_settings:{name:'Shop'},payment_method_ids:{cash:'method'},'policy_sequence:C1':4,'policy_sequence:defaults':2},policies:[{contract_id:'C1',model:{id:'old-contract-policy'}},{contract_id:null,model:{id:'global-policy'}}],revisions:[{transaction_id:'T1'}],assessments:[{contract_id:'C1'}]}};
+  for(const [key,value] of [['crm.internal/runtime',runtime],['crm.request/old',{result:'old business data'}],['crm.internal/session/old',{user_id:actor,revoked:false}],['crm.internal/password/setup',{ready:true}]])await db.query('INSERT INTO app_settings(key,value) VALUES($1,$2)',[key,value]);
+  await db.query("INSERT INTO audit_logs(actor_id,action,created_at) VALUES($1,'old.audit',now())",[actor]);
+  await db.exec(fs.readFileSync(path.join(folder,'01_preview.sql'),'utf8'));
+  await runFails(template,/Review-only/);
+  await db.exec("INSERT INTO storage.objects VALUES('customer-attachments','customers/file.pdf')");await runFails(approved,/CRM files remain/);await db.exec('DELETE FROM storage.objects');
+  await db.exec('CREATE TABLE external_reference(id integer,product_id integer REFERENCES products(id))');await runFails(approved,/Other tables reference/);await db.exec('DROP TABLE external_reference');
+  await db.exec("ALTER TABLE audit_logs ADD CONSTRAINT reject_reset CHECK(action<>'business.reset')");await runFails(approved,/reject_reset/);await db.exec('ALTER TABLE audit_logs DROP CONSTRAINT reject_reset');
+  await db.exec(approved);
+  for(const table of targets)assert.equal((await db.query('SELECT count(*)::integer AS n FROM '+table)).rows[0].n,0);
+  for(const table of ['auth.users','profiles','payment_methods','contract_templates'])assert.equal((await db.query('SELECT count(*)::integer AS n FROM '+table)).rows[0].n,1);
+  assert.equal((await db.query('SELECT count(*)::integer AS n FROM audit_logs')).rows[0].n,2);
+  const next=(await db.query("SELECT value FROM app_settings WHERE key='crm.internal/runtime'")).rows[0].value;assert.equal(next.revision,21);assert.equal(next.aux.settings.customer_code_running,'123');assert.deepEqual(next.aux.settings.public_settings,{name:'Shop'});assert.equal(next.aux.settings['policy_sequence:C1'],undefined);assert.equal(next.aux.settings['policy_sequence:defaults'],2);assert.equal(next.aux.policies.length,1);assert.equal(next.aux.policies[0].model.id,'global-policy');assert.deepEqual(next.aux.revisions,[]);assert.deepEqual(next.aux.assessments,[]);
+  assert.equal((await db.query("SELECT value FROM app_settings WHERE key='crm.internal/session/old'")).rows[0].value.revoked,true);assert.equal((await db.query("SELECT count(*)::integer AS n FROM app_settings WHERE key LIKE 'crm.request/%'")).rows[0].n,0);assert.equal((await db.query("SELECT value FROM app_settings WHERE key='crm.internal/password/setup'")).rows[0].value.ready,true);
+  await assert.rejects(db.exec('TRUNCATE transactions,interest_records,payment_gap_overrides'),/No direct financial deletion/);await assert.rejects(db.exec('TRUNCATE audit_logs'),/Immutable audit/);assert.equal((await db.query('SELECT count(*)::integer AS n FROM pg_class WHERE relname=ANY($1) AND relrowsecurity',[targets])).rows[0].n,targets.length);
+ }finally{await db.close();}
+});

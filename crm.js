@@ -80,7 +80,6 @@ function go(id){
   if(typeof navigationPageAllowed==='function'&&!navigationPageAllowed(id))return false;
   closeProductMenu();
   closePriceMenu();
-  closeCustomerMenu();
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   document.getElementById(id).classList.add('active');
   const menuPage=id==='customerDetail'?'customers':id==='contractDetail'?'contracts':id;
@@ -96,6 +95,7 @@ function hideProfile(){visibleProfileCustomerId=null;visibleContractDetailId=nul
 function openPayment(customerId=null,contractId=null){openPaymentForm(customerId,contractId)}
 function closePayment(){closeModal('paymentModal')}
 function openCustomer(){
+  selectedPriceSnapshot=null;customerSelectionState={value:'',priceId:''};
   customerSaveCommitted=false;
   customerFormMode='customer';
   el('customerModal').classList.remove('contract-only');el('contractCustomerSummary').hidden=true;el('startDateLabel').textContent='วันที่เริ่มผ่อน *';
@@ -250,16 +250,20 @@ const modalTriggers=new Map();
 function openModal(id){
   modalTriggers.set(id,document.activeElement);
   el(id).classList.add('open');document.body.classList.add('modal-open');
-  const first=el(id).querySelector('input:not([readonly]),select,textarea,button');
+  const first=el(id).querySelector('input:not([readonly]):not([disabled]):not([tabindex="-1"]),select:not([disabled]):not([tabindex="-1"]),textarea,button');
   if(first)first.focus();
 }
 function closeModal(id){
+  if(id==='editCustomerModal'&&typeof customerDeleteState!=='undefined'&&customerDeleteState.busy)return;
+  if(id==='editCustomerModal'&&typeof customerEditSaving!=='undefined'&&customerEditSaving)return;
+  if(id==='archivedCustomersModal'&&typeof customerRestoreState!=='undefined'&&customerRestoreState.busy)return;
   if(id==='paymentModal'&&typeof crmBackend!=='undefined'&&crmBackend.authenticated&&paymentSaving)return;
   closePriceMenu();
   if(id==='paymentModal')resetQuickPayment();
   if(id==='transactionSummaryModal')releaseTransactionSummary();
   if(id==='contractDocumentModal'&&typeof resetContractDocument==='function')resetContractDocument();
   if(id==='productModal'){releaseProductImageDraft();productPriceDraft=[];}
+  if(id==='productImageModal')viewingProductImageId=null;
   el(id).classList.remove('open');
   if(!document.querySelector('.modal.open'))document.body.classList.remove('modal-open');
   const trigger=modalTriggers.get(id);modalTriggers.delete(id);
@@ -270,7 +274,7 @@ document.querySelectorAll('.modal').forEach(modal=>{
   modal.addEventListener('keydown',e=>{
     if(e.key==='Escape'){e.preventDefault();closeModal(modal.id);}
     if(e.key==='Tab'){
-      const nodes=[...modal.querySelectorAll('input,select,textarea,button,a[href],[tabindex]:not([tabindex="-1"])')].filter(n=>!n.disabled && n.getClientRects().length);
+      const nodes=[...modal.querySelectorAll('input,select,textarea,button,a[href],[tabindex]:not([tabindex="-1"])')].filter(n=>!n.disabled && n.tabIndex!==-1 && n.getClientRects().length);
       const first=nodes[0],last=nodes[nodes.length-1];
       if(e.shiftKey && document.activeElement===first){e.preventDefault();last.focus();}
       else if(!e.shiftKey && document.activeElement===last){e.preventDefault();first.focus();}
@@ -281,11 +285,11 @@ function renderProducts(){
   const search=el('productSearch').value.trim().toLocaleLowerCase();
   const status=el('productStatusFilter').value;
   closeProductMenu();
-  const matches=products.filter(p=>!p.deletedAt && (!status || p.status===status) && [p.id,p.name,p.model,p.brand].some(v=>String(v??'').toLocaleLowerCase().includes(search)));
+  const matches=products.filter(p=>!p.deletedAt && (!status || p.status===status) && [p.id,p.name,p.model,p.brand,p.capacity,p.color,...(p.variants||[]).flatMap(v=>[v.sku,v.capacity,v.color])].some(v=>String(v??'').toLocaleLowerCase().includes(search)));
   el('productRows').innerHTML=matches.map(p=>{
-    const secondary=[p.brand,p.model&&p.model!==p.name?p.model:'',p.capacity].filter(Boolean).join(' · ');
+    const secondary=[p.brand,p.model&&p.model!==p.name?p.model:'',typeof productVariantSummary==='function'&&p.variants?.length?productVariantSummary(p):p.capacity].filter(Boolean).join(' · ');
     const images=getProductImages(p);
-    return `<tr><td>${escapeHtml(p.id)}</td><td><div class="product-name-cell">${images.length?`<button class="product-thumbnail" data-view-image="${p.id}" aria-label="ดูรูป ${escapeHtml(p.name)}"><img src="${escapeHtml(images[0])}" alt="${escapeHtml(p.name)}"></button>`:''}<div><div>${escapeHtml(p.name)}</div><div class="product-secondary">${escapeHtml(secondary)}</div>${images.length>1?`<div class="product-image-count">${images.length} รูป</div>`:''}</div></div></td><td>${getActivePrices(p).length?money(p.salePrice):'<span class="muted">ไม่มีราคาที่ใช้งาน</span>'}</td><td><button type="button" data-product-menu="${p.id}" aria-label="จัดการ ${escapeHtml(p.name)}" aria-haspopup="menu" aria-controls="productActionMenu" aria-expanded="false">⋮</button></td></tr>`;
+    return `<tr><td>${escapeHtml(p.id)}</td><td><div class="product-name-cell">${typeof ProductImages!=='undefined'?images.length?`<button class="product-thumbnail" data-view-image="${p.id}" aria-label="ดูรูป ${escapeHtml(p.name)}">${ProductImages.markup(p)}</button>`:ProductImages.markup(p):''}<div><div>${escapeHtml(p.name)}</div><div class="product-secondary">${escapeHtml(secondary)}</div>${images.length>1?`<div class="product-image-count">${images.length} รูป</div>`:''}</div></div></td><td>${getActivePrices(p).length?money(p.salePrice):'<span class="muted">ไม่มีราคาที่ใช้งาน</span>'}</td><td><button type="button" data-product-menu="${p.id}" aria-label="จัดการ ${escapeHtml(p.name)}" aria-haspopup="menu" aria-controls="productActionMenu" aria-expanded="false">⋮</button></td></tr>`;
   }).join('') || '<tr><td colspan="4" class="muted">ไม่พบสินค้า</td></tr>';
 }
 el('productRows').addEventListener('click',e=>{
@@ -332,7 +336,7 @@ function showProductDetails(id){
   const p=products.find(p=>p.id===id&&!p.deletedAt);if(!p)return;detailsProductId=id;
   const fields=[['รหัสสินค้า',p.id],['ชื่อสินค้า',p.name],['แบรนด์',p.brand],['รุ่น',p.model],['ความจุ',p.capacity],['สี',p.color],['สถานะ',statusLabels[p.status]],['รายละเอียดเพิ่มเติม',p.description||'-']];
   const images=getProductImages(p);
-  el('productDetailsContent').innerHTML='<h3 style="margin-bottom:8px">รูปสินค้า</h3>'+(images.length?'<div class="product-gallery">'+images.map((src,index)=>`<button type="button" class="product-gallery-button" data-view-image="${p.id}" data-image-index="${index}" aria-label="ดูรูปที่ ${index+1} ของ ${escapeHtml(p.name)}"><img class="product-form-image" src="${escapeHtml(src)}" alt="${escapeHtml(p.name)} รูปที่ ${index+1}"></button>`).join('')+'</div>':'<p class="muted">ยังไม่มีรูปสินค้า</p>')+'<dl class="product-detail-grid">'+fields.map(([label,value])=>`<div><dt>${label}</dt><dd>${escapeHtml(value||'-')}</dd></div>`).join('')+'</dl>'+`<div class="price-section"><div class="topbar"><h3 style="margin:0">รายการราคา</h3><button type="button" onclick="openPriceEditor('master')">+ เพิ่มราคา</button></div><div class="table-wrap"><table><thead><tr><th>ชื่อราคา</th><th>ราคา</th><th>ต้นทุนรวม</th><th>กำไรคาดการณ์</th><th>Margin %</th><th>สถานะ</th><th>เมนู</th></tr></thead><tbody id="productDetailsPrices">${priceRowsMarkup(p.prices,'master',p.id)}</tbody></table></div></div>`;
+  el('productDetailsContent').innerHTML='<h3 style="margin-bottom:8px">รูปสินค้า</h3>'+(images.length?'<div class="product-gallery">'+images.map((src,index)=>`<button type="button" class="product-gallery-button" data-view-image="${p.id}" data-image-index="${index}" aria-label="ดูรูปที่ ${index+1} ของ ${escapeHtml(p.name)}">${typeof ProductImages!=='undefined'?ProductImages.markupRef(src,p.name):''}</button>`).join('')+'</div>':'<p class="muted">ยังไม่มีรูปสินค้า</p>')+'<dl class="product-detail-grid">'+fields.map(([label,value])=>`<div><dt>${label}</dt><dd>${escapeHtml(value||'-')}</dd></div>`).join('')+'</dl>'+`<div class="price-section"><div class="topbar"><h3 style="margin:0">รายการราคา</h3><button type="button" onclick="openPriceEditor('master')">+ เพิ่มราคา</button></div><div class="table-wrap"><table><thead><tr><th>ชื่อราคา</th><th>ราคา</th><th>ต้นทุนรวม</th><th>กำไรคาดการณ์</th><th>Margin %</th><th>สถานะ</th><th>เมนู</th></tr></thead><tbody id="productDetailsPrices">${priceRowsMarkup(p.prices,'master',p.id)}</tbody></table></div></div>`;
   if(!el('productDetailsModal').classList.contains('open'))openModal('productDetailsModal');
 }
 function editProductFromDetails(){closeModal('productDetailsModal');openProduct(detailsProductId);}
@@ -358,7 +362,7 @@ function releaseProductImageDraft(){
 }
 function renderProductImagePreview(){
   el('productImagePreview').hidden=!productImageDraft.length;
-  el('productImageGallery').innerHTML=productImageDraft.map((src,index)=>`<div class="product-image-tile"><img class="product-form-image" src="${escapeHtml(src)}" alt="ตัวอย่างรูปสินค้า ${index+1}"><span class="muted" style="font-size:12px">${index===0?'รูปหลัก':`รูปที่ ${index+1}`}</span><button type="button" data-remove-image="${index}" aria-label="ลบรูปที่ ${index+1}">ลบรูป</button></div>`).join('');
+  el('productImageGallery').innerHTML=productImageDraft.map((src,index)=>`<div class="product-image-tile">${typeof ProductImages!=='undefined'?ProductImages.markupRef(src):''}<span class="muted" style="font-size:12px">${index===0?'รูปหลัก':`รูปที่ ${index+1}`}</span><button type="button" data-remove-image="${index}" aria-label="ลบรูปที่ ${index+1}">ลบรูป</button></div>`).join('');
 }
 function attachProductImage(){
   const files=[...el('productImageInput').files];if(!files.length)return;
@@ -375,10 +379,12 @@ function removeProductImage(index){
   el('productImageError').textContent='';renderProductImagePreview();
 }
 el('productImageGallery').addEventListener('click',e=>{const button=e.target.closest('[data-remove-image]');if(button)removeProductImage(Number(button.dataset.removeImage));});
-function showProductImage(id,index=0){
+async function showProductImage(id,index=0){
   const product=products.find(p=>p.id===id),images=getProductImages(product);if(!images.length)return;
   viewingProductImageId=id;viewingProductImageIndex=Math.max(0,Math.min(index,images.length-1));
-  el('productImageTitle').textContent=product.name;el('productLargeImage').src=images[viewingProductImageIndex];el('productLargeImage').alt=`${product.name} รูปที่ ${viewingProductImageIndex+1}`;
+  const image=el('productLargeImage'),unavailable=el('productImageUnavailable');image.hidden=true;unavailable.hidden=true;image.onload=()=>{image.hidden=false;unavailable.hidden=true;};image.onerror=()=>{image.hidden=true;unavailable.hidden=false;};
+  if(!el('productImageModal').classList.contains('open'))openModal('productImageModal');
+  el('productImageTitle').textContent=product.name;const requested=images[viewingProductImageIndex];try{const source=typeof ProductImages!=='undefined'?await ProductImages.resolve(requested,'original'):requested;if(viewingProductImageId!==id||getProductImages(products.find(p=>p.id===id))[viewingProductImageIndex]!==requested)return;if(source)image.src=source;else unavailable.hidden=false;}catch{if(viewingProductImageId===id){image.removeAttribute('src');unavailable.hidden=false;}}image.alt=`${product.name} รูปที่ ${viewingProductImageIndex+1}`;
   el('productImagePosition').textContent=`${viewingProductImageIndex+1} / ${images.length}`;
   el('productImagePrevious').disabled=viewingProductImageIndex===0;el('productImageNext').disabled=viewingProductImageIndex===images.length-1;
   if(!el('productImageModal').classList.contains('open'))openModal('productImageModal');
@@ -407,12 +413,13 @@ function calculatePriceCosts(price){
 }
 function saveProduct(event){
   event.preventDefault();if(!el('productForm').reportValidity())return;
+  let variantFields={};try{if(typeof productVariantFields==='function')variantFields=productVariantFields();}catch(error){el('productError').textContent=error.message;return;}
   if(!el('productName').value.trim()){el('productError').textContent='กรุณากรอกชื่อสินค้า';return;}
   if(!productPriceDraft.length||productPriceDraft.some(p=>!p.name.trim()||!Number.isFinite(p.price)||p.price<=0||calculatePriceCosts(p).totalCost<0)){
     el('productError').textContent='กรุณาเพิ่มรายการราคาอย่างน้อย 1 รายการ และราคาต้องมากกว่า 0';return;
   }
   const product={id:editingProductId||nextProductId(),name:el('productName').value.trim(),brand:el('productBrand').value.trim(),model:el('productModel').value.trim(),capacity:el('productCapacity').value.trim(),color:el('productColor').value.trim(),
-    description:el('productDescription').value.trim(),images:[...productImageDraft],prices:productPriceDraft.map(price=>({...price})),status:el('productStatus').value};
+    description:el('productDescription').value.trim(),images:[...productImageDraft],prices:productPriceDraft.map(price=>({...price})),status:el('productStatus').value,...variantFields,...(typeof productImageFields==='function'?productImageFields():{})};
   syncRecommendedPrice(product);
   const index=products.findIndex(p=>p.id===editingProductId);
   if(typeof crmBackend!=='undefined'&&crmBackend.authenticated)return persistBackendProduct(product,index);
@@ -421,32 +428,40 @@ function saveProduct(event){
   previousImages.forEach(src=>{if(!products.some(p=>getProductImages(p).includes(src)))URL.revokeObjectURL(src);});
   renderProducts();closeProduct();
 }
-function populateProductSelect(){
-  el('customerProduct').replaceChildren(new Option('เลือกสินค้า',''));
-  products.filter(p=>!p.deletedAt).forEach(p=>{
-    const hasPrices=getActivePrices(p).length>0;
-    const option=new Option(`${p.id} · ${p.name} · ${p.capacity} (${hasPrices?statusLabels[p.status]:'ไม่มีราคาที่ใช้งาน'})`,p.id);
-    option.disabled=p.status==='sold'||p.status==='cancelled'||!hasPrices;
-    el('customerProduct').add(option);
-  });
+function customerProductSelection(value=el('customerProduct').value){
+  for(const product of products){const variant=product.variants?.find(v=>v.id===value);if(variant||!product.variants?.length&&product.id===value)return {product,variant:variant||null};}return {product:null,variant:null};
 }
-function fillCustomerProduct(){
-  const product=products.find(p=>p.id===el('customerProduct').value);
-  el('productDetails').value=product?[product.capacity,product.color,product.description].filter(Boolean).join(' / '):'';
-  const prices=getActivePrices(product),select=el('customerPrice');
-  select.replaceChildren();
-  prices.forEach(price=>select.add(new Option(`${price.name} - ${money(price.price)} บาท`,price.id)));
-  if(!prices.length)select.add(new Option(product?'ไม่มีรายการราคาที่ใช้งาน':'เลือกสินค้าก่อน',''));
-  select.disabled=!prices.length;
-  el('customerError').textContent=product&&!prices.length?'สินค้านี้ไม่มีรายการราคาที่ใช้งาน กรุณาเพิ่มหรือเปิดการใช้งานราคาก่อนเปิดสัญญา':'';
-  fillCustomerPrice();
+function selectedCustomerVariant(){return customerProductSelection().variant;}
+function customerSelectionPrices({product,variant}=customerProductSelection()){return getActivePrices(product).filter(price=>!product?.variants?.length||price.variant_id===variant?.id);}
+let customerSelectionState={value:'',priceId:''};
+function confirmCustomerSelectionChange(kind,force){
+  const changed=kind==='product'?el('customerProduct').value!==customerSelectionState.value:el('customerPrice').value!==customerSelectionState.priceId;
+  const edited=selectedPriceSnapshot&&el('contractPrice').value!==''&&moneyCents(el('contractPrice').value)!==moneyCents(selectedPriceSnapshot.price);
+  if(!force&&changed&&edited&&!window.confirm('คุณแก้ไขราคาขายตามสัญญาไว้แล้ว ต้องการเปลี่ยนสินค้า/รายการราคาและใช้ราคาเริ่มต้นใหม่หรือไม่?')){el('customerProduct').value=customerSelectionState.value;el('customerPrice').value=customerSelectionState.priceId;if(typeof SearchableDropdown!=='undefined')SearchableDropdown.refresh();return false;}return true;
 }
-function fillCustomerPrice(){
-  const product=products.find(p=>p.id===el('customerProduct').value);
-  const price=getActivePrices(product).find(p=>p.id===el('customerPrice').value);
-  selectedPriceSnapshot=price?Object.freeze({product_id:product.id,price_id:price.id,name:price.name,price:price.price,totalCost:calculatePriceCosts(price).totalCost,costBreakdown:ContractFinancialCore.costSnapshot(price).breakdown}):null;
+function populateProductSelect(select=el('customerProduct')){
+  const previous=select.value;select.replaceChildren(new Option('เลือกสินค้า / SKU',''));
+  for(const product of products){if(product.deletedAt||product.active===false||['sold','cancelled'].includes(product.status))continue;
+    if(product.variants?.length){for(const variant of product.variants.filter(v=>v.active!==false))select.add(new Option(`${product.name} · ${variant.sku} · ${variant.capacity} / ${variant.color}`,variant.id));}
+    else select.add(new Option(`${product.id} · ${product.name} · ${product.capacity||product.details||''}`,product.id));
+  }select.value=[...select.options].some(option=>option.value===previous)?previous:'';
+}
+function fillCustomerProduct({force=false}={}){
+  if(!confirmCustomerSelectionChange('product',force))return false;
+  const {product,variant}=customerProductSelection();el('productDetails').value=product?[variant?.capacity??product.capacity??product.details,variant?.color??product.color,product.description].filter(Boolean).join(' / '):'';
+  const prices=customerSelectionPrices(),select=el('customerPrice');select.replaceChildren();
+  if(prices.length!==1)select.add(new Option(product?prices.length?'เลือกรายการราคา':'ไม่มีรายการราคาที่ใช้งาน':'เลือกสินค้าก่อน',''));
+  prices.forEach(price=>select.add(new Option(`${price.name} - ${money(price.price)} บาท`,price.id)));select.value=prices.length===1?prices[0].id:'';select.disabled=!prices.length;
+  el('customerError').textContent=product&&!prices.length?'สินค้านี้ไม่มีรายการราคาที่ใช้งาน กรุณาเลือก SKU อื่นหรือเปิดใช้งานราคาก่อนดำเนินการต่อ':'';
+  fillCustomerPrice({force:true});return true;
+}
+function fillCustomerPrice({force=false}={}){
+  if(!confirmCustomerSelectionChange('price',force))return false;
+  const {product,variant}=customerProductSelection(),price=customerSelectionPrices().find(p=>p.id===el('customerPrice').value),cost=price?ContractFinancialCore.costSnapshot(price):null;
+  selectedPriceSnapshot=price?Object.freeze({product_id:product.id,price_id:price.id,name:price.name,price:price.price,totalCost:cost.totalCost,costBreakdown:cost.breakdown,brand_snapshot:product.brand||'',model_snapshot:product.model||product.name,...(variant?ProductVariantCore.contractSnapshot(product,price,{variant_id:variant.id}):{})}):null;
   el('contractBasePrice').value=price?price.price:'';el('contractPrice').value=price?price.price:'';
-  calculatePriceDifference();
+  customerSelectionState={value:el('customerProduct').value,priceId:el('customerPrice').value};
+  el('contractPrice').readOnly=typeof backendActive==='function'&&backendActive()&&!backendCan('payments');calculatePriceDifference();return true;
 }
 function calculatePriceDifference(){
   const sale=el('contractPrice').value,base=el('contractBasePrice').value;
@@ -477,8 +492,8 @@ function fillExistingCustomer(){
 }
 function saveCustomer(event){
   event.preventDefault();if(customerSaveCommitted||!el('customerModal').classList.contains('open'))return;if(customerWizardStep<4){advanceCustomerWizard();return;}if(!validateCustomerWizard())return;
-  const product=products.find(p=>p.id===el('customerProduct').value);
-  const price=getActivePrices(product).find(p=>p.id===el('customerPrice').value);
+  const product=customerProductSelection().product;
+  const price=customerSelectionPrices().find(p=>p.id===el('customerPrice').value);
   if(!product||product.deletedAt||product.status==='sold'||product.status==='cancelled'||!price||!selectedPriceSnapshot||selectedPriceSnapshot.product_id!==product.id||selectedPriceSnapshot.price_id!==price.id){
     el('customerError').textContent='กรุณาเลือกสินค้าและรายการราคาที่ใช้งาน';return;
   }
@@ -490,7 +505,7 @@ function saveCustomer(event){
   const customer=customerFormMode==='contract'?customers.find(c=>c.id===el('existingCustomer').value):{id:typeof crmBackend!=='undefined'&&crmBackend.authenticated?requestedCode:CustomerCodeCore.available(requestedCode,customers),name:el('customerName').value.trim(),age:el('customerAge').value===''?null:Number(el('customerAge').value),nationality:el('customerNationality').value.trim(),phone:el('customerPhone').value.trim()};
   if(!customer){el('customerError').textContent='กรุณาเลือกลูกค้า';return;}
   // Copy scalar price/cost values; never reference the live product for contract accounting.
-  const contract={id:nextContractId(),customer_id:customer.id,product_id:product.id,product_name:product.name,details:el('productDetails').value,price_id:selectedPriceSnapshot.price_id,price_name_snapshot:selectedPriceSnapshot.name,base_price_snapshot:selectedPriceSnapshot.price,sale_price:salePrice,cost_snapshot:selectedPriceSnapshot.totalCost,cost_breakdown_snapshot:selectedPriceSnapshot.costBreakdown,paid:0,start_date:el('startDate').value,installment_type:el('installmentType').value,frequency:el('frequency').value,due_day:el('frequency').value==='daily'?null:Number(el(el('frequency').value==='weekly'?'weeklyDay':'monthlyDay').value),minimum_payment:Number(el('minimumPayment').value)||0,next_due_date:el('nextDueDate').value};
+  const contract={id:nextContractId(),customer_id:customer.id,product_id:product.id,product_name:product.name,details:el('productDetails').value,price_id:selectedPriceSnapshot.price_id,price_name_snapshot:selectedPriceSnapshot.name,base_price_snapshot:selectedPriceSnapshot.price,sale_price:salePrice,cost_snapshot:selectedPriceSnapshot.totalCost,cost_breakdown_snapshot:selectedPriceSnapshot.costBreakdown,brand_snapshot:selectedPriceSnapshot.brand_snapshot,model_snapshot:selectedPriceSnapshot.model_snapshot,...(selectedPriceSnapshot?.variant_id?{variant_id:selectedPriceSnapshot.variant_id,sku_snapshot:selectedPriceSnapshot.sku_snapshot,capacity_snapshot:selectedPriceSnapshot.capacity_snapshot,color_snapshot:selectedPriceSnapshot.color_snapshot}:{}),paid:0,start_date:el('startDate').value,installment_type:el('installmentType').value,frequency:el('frequency').value,due_day:el('frequency').value==='daily'?null:Number(el(el('frequency').value==='weekly'?'weeklyDay':'monthlyDay').value),minimum_payment:Number(el('minimumPayment').value)||0,next_due_date:el('nextDueDate').value};
   contract.gift_text=el('giftText').value.trim();contract.contract_note=el('contractNote').value.trim();contract.contract_id=contract.id;contract.payment_frequency=contract.frequency;contract.due_rule={frequency:contract.frequency,day:contract.due_day};
   initializeContractInterest(contract);
   initializeContractSchedule(contract);
@@ -510,7 +525,7 @@ let productPriceDraft=[];
 let priceContext=null,editingPriceId=null,pendingDeletePrice=null,priceMenuContext=null,priceMenuTrigger=null;
 let priceSequence=Math.max(0,...products.flatMap(p=>p.prices.map(price=>Number(price.id.slice(2)))));
 let customerFormMode='customer',selectedPriceSnapshot=null,customerSaveCommitted=false;
-function getActivePrices(product){return (product?.prices||[]).filter(price=>price.active&&Number.isFinite(price.price)&&price.price>0);}
+function getActivePrices(product){return typeof ProductVariantCore!=='undefined'?ProductVariantCore.prices(product):(product?.prices||[]).filter(price=>price.active&&Number.isFinite(price.price)&&price.price>0);}
 function syncRecommendedPrice(product){
   const price=getActivePrices(product)[0];
   product.salePrice=price?.price||0;
@@ -578,6 +593,7 @@ function savePrice(event){
   priceCostFields.forEach(key=>price[key]=Number(el(key).value));
   price.totalCost=calculatePriceCosts(price).totalCost;
   if(price.totalCost<0)return;
+  if(typeof applyPriceVariant==='function'&&!applyPriceVariant(price))return;
   if(index<0)list.push(price);else list[index]=price;
   const context={...priceContext,priceId:price.id};closeModal('priceModal');refreshPrices(context);
 }

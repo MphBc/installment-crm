@@ -1,0 +1,49 @@
+{
+  "fixture": "30 daily cash receipts, one 24900 contract, fictitious customer; identical fixture before and after",
+  "comparison": [
+    {
+      "width": 1440,
+      "height": 900,
+      "beforeCardHeight": 498.1,
+      "afterCardHeight": 326.4,
+      "reductionPercent": 34.5,
+      "beforeVisibleRows": 0,
+      "afterVisibleRows": 2,
+      "beforeHistoryTop": 972.8,
+      "afterHistoryTop": 770
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "beforeCardHeight": 498.1,
+      "afterCardHeight": 326.4,
+      "reductionPercent": 34.5,
+      "beforeVisibleRows": 0,
+      "afterVisibleRows": 0,
+      "beforeHistoryTop": 972.8,
+      "afterHistoryTop": 770
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "beforeCardHeight": 498.1,
+      "afterCardHeight": 460.8,
+      "reductionPercent": 7.5,
+      "beforeVisibleRows": 0,
+      "afterVisibleRows": 0,
+      "beforeHistoryTop": 1083.7,
+      "afterHistoryTop": 1011.3
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "beforeCardHeight": 727,
+      "afterCardHeight": 504.5,
+      "reductionPercent": 30.6,
+      "beforeVisibleRows": 0,
+      "afterVisibleRows": 0,
+      "beforeHistoryTop": 1413.9,
+      "afterHistoryTop": 1156.4
+    }
+  ]
+}

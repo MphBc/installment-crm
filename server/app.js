@@ -7,6 +7,8 @@ const Policies=require('./policies.js');
 const SupabaseConfig=require('../supabase-config.js');
 const SessionCookie=require('./session-cookie.js');
 const CustomerCodes=require('./customer-codes.js');
+const CustomerDeletion=require('./customer-deletion.js');
+const ContractProducts=require('./contract-products.js');
 const publicFiles=new Set(['index.html','ui-theme.css','crm.js','customer-payments.js','overdue-interest.js','transaction-summary.js','customer-wizard.js','contract-documents.js','interest-core.js','payment-gap-core.js','backend-client.js']);
 publicFiles.add('policy-settings-core.js');publicFiles.add('interest-settings.js');
 publicFiles.add('interest-card-core.js');publicFiles.add('editable-interest.js');
@@ -21,10 +23,15 @@ publicFiles.add('set-password.html');publicFiles.add('set-password.js');publicFi
 publicFiles.add('forgot-password.html');publicFiles.add('forgot-password.js');publicFiles.add('auth-flow.css');
 publicFiles.add('customer-code-core.js');
 publicFiles.add('financial-dashboard.js');
-function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>new Date().toISOString(),supabaseEnv=process.env,allowedOrigins=[],storageProvider='sqlite',supabaseRuntime=null}={}){
+publicFiles.add('product-variant-core.js');publicFiles.add('product-variants.js');publicFiles.add('product-images.js');publicFiles.add('searchable-dropdown.js');
+publicFiles.add('customer-attachments.js');
+function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>new Date().toISOString(),supabaseEnv=process.env,allowedOrigins=[],storageProvider='sqlite',supabaseRuntime=null,productVariants=false}={}){
+  const imageStore=new (require('./product-images.js').ProductImages)();
+  const serveProductImage=async(actor,url,res)=>{if(!Auth.has(actor,'read'))F.fail('Image access denied',403);const hash=url.pathname.split('/').at(-1),size=url.searchParams.get('size')||'thumb';if(!['thumb','original'].includes(size))F.fail('Invalid image size');let image;try{image=await imageStore.get(hash,size);}catch{F.fail('Image unavailable',404);}if(!image)F.fail('Image unavailable',404);res.writeHead(200,{'Content-Type':image.type,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});res.end(image.bytes);};
   const supabaseConfig=SupabaseConfig.resolve(supabaseEnv);
   const permittedOrigins=new Set(allowedOrigins.map(value=>require('./deployment-config.js').parseOrigin(value,'allowedOrigins')));
   const provider=supabaseRuntime||(storageProvider==='supabase'?new (require('./supabase-runtime.js').SupabaseRuntime)(supabaseEnv,{clock}):null);
+  const attachments=new (require('./customer-attachments.js').CustomerAttachments)(provider,{env:supabaseEnv});
   const Reset=require('./password-reset.js'),resetLimiter=new Reset.PasswordResetLimiter();
   const store=provider?provider.store:openDatabase(filename,{now:clock(),clock}),loginAttempts=new Map();let expectedOrigin=new URL(origin).origin,authInFlight=0;
   const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Bangkok'}).format(new Date(clock()));
@@ -34,7 +41,8 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
     res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(value));
   };
   function requirePermission(actor,permission){const current=store.getUser(actor?.id||'');if(!current||!Auth.has({...actor,...current},permission))F.fail('ไม่มีสิทธิ์ดำเนินการนี้',403);}
-  function publicState(actor){const state=store.state(),current=store.getUser(actor?.id||'');state.customer_code=CustomerCodes.configuration(store,state);if(current&&Auth.has({...actor,...current},'financials'))return state;const fields=['cost_snapshot','cost_breakdown_snapshot','purchasePrice','shippingCost','otherCost','supplierDiscount','totalCost','expectedProfit'];for(const c of state.contracts)for(const key of fields)delete c[key];for(const p of state.products){for(const key of fields)delete p[key];for(const price of p.prices||[])for(const key of fields)delete price[key];}return state;}
+  const variantsEnabled=()=>provider?store.variantSchema===1:productVariants;
+  function publicState(actor){const state=store.state(),current=store.getUser(actor?.id||'');imageStore.project(state.products);state.catalog_capabilities={product_variants:variantsEnabled()};state.customer_code=CustomerCodes.configuration(store,state);if(current&&Auth.has({...actor,...current},'financials'))return state;const fields=['cost_snapshot','cost_breakdown_snapshot','purchasePrice','shippingCost','otherCost','supplierDiscount','totalCost','expectedProfit'];for(const c of state.contracts){for(const key of fields)delete c[key];for(const revision of c.product_revisions||[])for(const stage of ['before','after'])for(const key of fields)if(revision[stage])delete revision[stage][key];}for(const p of state.products){for(const key of fields)delete p[key];for(const price of p.prices||[])for(const key of fields)delete price[key];}return state;}
   const sessionCookie=req=>(req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith('crm_session='))?.slice(12);
   const sessionToken=req=>/^Bearer [a-f0-9]{64}$/.test(req.headers.authorization||'')?req.headers.authorization.slice(7):sessionCookie(req);
   function session(req){
@@ -149,8 +157,14 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
             return json(res,200,{user:Auth.publicUser(login.actor),...credentials,capabilities:F.capabilities});
           }catch(error){if(cookieToken&&(error.status===401||error.code==='ACCOUNT_DISABLED'))SessionCookie.set(res,null,expectedOrigin);throw error;}
         }
-        if(provider&&!provider.context()){const token=(req.headers.authorization||'').match(/^Bearer (\S+)$/)?.[1],verified=await provider.auth.verify(token);return await provider.run(verified,req,()=>handler(req,res));}
+        if(url.pathname.startsWith('/api/customers/')&&url.pathname.includes('/attachments')){
+          const actor=provider?await provider.auth.verify((req.headers.authorization||'').match(/^Bearer (\S+)$/)?.[1]):session(req);if(!actor)F.fail('กรุณาเข้าสู่ระบบ',401);
+          if(method!=='GET'&&Auth.hash(String(req.headers['x-csrf-token']||''))!==actor.csrf_hash)F.fail('CSRF Token ไม่ถูกต้อง',403);
+          return await attachments.handle({actor,req,res,url,json,body});
+        }
+        if(provider&&!provider.context()){const token=(req.headers.authorization||'').match(/^Bearer (\S+)$/)?.[1],verified=await provider.auth.verify(token);if(method==='GET'&&/^\/api\/product-images\/[a-f0-9]{64}$/.test(url.pathname)&&imageStore.has(url.pathname.split('/').at(-1)))return await serveProductImage(verified,url,res);return await provider.run(verified,req,()=>handler(req,res));}
         const actor=provider?provider.context().actor:session(req);if(!actor)F.fail('กรุณาเข้าสู่ระบบ',401);
+        if(method==='GET'&&/^\/api\/product-images\/[a-f0-9]{64}$/.test(url.pathname)){if(!imageStore.has(url.pathname.split('/').at(-1)))imageStore.restore(url.pathname.split('/').at(-1),store.state().products);return await serveProductImage(actor,url,res);}
         if(method==='GET'&&url.pathname==='/api/session'){
           const csrf=Auth.hash((provider?actor.accessToken:sessionToken(req))+'|csrf');
           return json(res,200,{user:Auth.publicUser(actor),csrf,capabilities:F.capabilities,state:publicState(actor)});
@@ -158,6 +172,11 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
         if(method!=='GET'&&Auth.hash(String(req.headers['x-csrf-token']||''))!==actor.csrf_hash)F.fail('CSRF Token ไม่ถูกต้อง',403);
         if(url.pathname==='/api/logout'&&method==='POST'){if(provider){await provider.auth.logout(actor);SessionCookie.set(res,null,expectedOrigin);return json(res,200,{ok:true});}store.db.prepare('DELETE FROM sessions WHERE token_hash=?').run(actor.token_hash);res.setHeader('Set-Cookie','crm_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return json(res,200,{ok:true});}
         if(url.pathname==='/api/state'&&method==='GET')return json(res,200,{state:publicState(actor),user:Auth.publicUser(actor),capabilities:F.capabilities});
+        const deleteCheck=url.pathname.match(/^\/api\/customers\/([0-9]{1,30})\/delete-check$/);
+        if(deleteCheck&&method==='GET'){CustomerDeletion.requireAdmin(store,actor);const check=CustomerDeletion.inspect(store,store.state(),deleteCheck[1]);check.attachments=provider?(await attachments.rpc(actor,deleteCheck[1],'count')).count:0;return json(res,200,check);}
+        if(url.pathname==='/api/customers/archived'&&method==='GET'){CustomerDeletion.requireAdmin(store,actor);return json(res,200,{customers:store.state().customers.filter(c=>c.deletedAt).map(c=>({id:c.id,name:c.name,deletedAt:c.deletedAt,deleteReason:c.deleteReason}))});}
+        const productCheck=url.pathname.match(/^\/api\/contracts\/([^/]+)\/product-change-check$/);
+        if(productCheck&&method==='GET'){requirePermission(actor,'payments');const result=ContractProducts.check(store,store.state(),decodeURIComponent(productCheck[1]));if(provider&&store.productChangeSchema!==1&&result.allowed){result.allowed=false;result.reason='กรุณา Review และรัน SQL Contract Product Edit ก่อนใช้งาน';}return json(res,200,result);}
         if(provider&&url.pathname==='/api/document-templates'&&method==='POST'){
           requirePermission(actor,'catalog');const input=await body(req);return json(res,200,mutate(actor,req,input,state=>{
             if(input.revision!==state.revision)F.fail('ข้อมูลเปลี่ยนแปลง กรุณาโหลดใหม่',409,{code:'STALE_STATE'});
@@ -234,6 +253,7 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
         }
         if(url.pathname==='/api/import'&&method==='POST'){
           requirePermission(actor,'catalog');const input=await body(req,20*1024*1024);return json(res,200,mutate(actor,req,input,state=>{
+            if(input.state?.products?.some(p=>p.variants?.length))F.fail('ไฟล์ที่มี SKU ต้องผ่านกระบวนการนำเข้าที่ตรวจสอบแล้ว ไม่ใช้ Legacy Import');
             if(state.contracts.length||state.customers.length||state.transactions.length||state.products.length)F.fail('นำเข้าได้เฉพาะฐานข้อมูลว่าง',409);
             const imported=F.copy(input.state);if(!imported||!Array.isArray(imported.contracts)||!Array.isArray(imported.customers)||!Array.isArray(imported.products)||!Array.isArray(imported.transactions))F.fail('ข้อมูลนำเข้าไม่ครบ');
             if(imported.transactions.some(t=>t.interest_records?.length))F.fail('ข้อมูลมีหนี้ดอกเบี้ยที่บันทึกแล้ว กรุณาใช้ SQLite Backup หรือกระบวนการย้ายข้อมูลที่ตรวจสอบแล้ว');
@@ -246,27 +266,37 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
           }));
         }
         if(url.pathname==='/api/catalog'&&method==='POST'){
-          const input=await body(req,20*1024*1024);return json(res,200,mutate(actor,req,input,state=>{
+          const input=await body(req,20*1024*1024);if(input.products){requirePermission(actor,'catalog');const old=store.state().products;try{input.products=await Promise.all(input.products.map(product=>imageStore.prepare(product,old.find(p=>p.id===product.id))));}catch(error){F.fail(error.message);}}return json(res,200,mutate(actor,req,input,state=>{
             if(input.revision!==state.revision)F.fail('ข้อมูลถูกแก้ไขจากหน้าต่างอื่น กรุณาโหลดข้อมูลล่าสุด',409,{code:'STALE_STATE'});
+            if(input.customer_delete){if(Object.keys(input).some(k=>!['revision','customer_delete'].includes(k)))F.fail('คำสั่งลบลูกค้าต้องแยกจากการแก้ไขข้อมูล');return CustomerDeletion.remove(store,state,input.customer_delete,actor,clock());}
+            if(input.customer_restore){if(Object.keys(input).some(k=>!['revision','customer_restore'].includes(k)))F.fail('คำสั่งกู้คืนลูกค้าต้องแยกจากการแก้ไขข้อมูล');return CustomerDeletion.restore(store,state,input.customer_restore,actor,clock());}
             if(input.customer_code_request)requirePermission(actor,'payments');
             const allocated=CustomerCodes.allocate(store,state,input,actor,clock());
             const after={...state,transactions:F.copy(state.transactions)},before=F.copy(state.transactions),createdDiscounts=[];
-            if(input.products){requirePermission(actor,'catalog');after.products=input.products;}
+            if(input.products){requirePermission(actor,'catalog');const Variants=require('../product-variant-core.js');
+              if(variantsEnabled()&&state.products.some(old=>!input.products.some(p=>p.id===old.id)))F.fail('ต้องเก็บสินค้าที่บันทึกแล้วไว้ ใช้การปิดใช้งานแทนการลบ Record');
+              if(!variantsEnabled()&&input.products.some(p=>p.variants?.length))F.fail('ระบบตัวเลือกสินค้ายังไม่พร้อมใช้งาน กรุณาตรวจสอบ Migration ที่แยกไว้',503,{code:'PRODUCT_VARIANTS_MIGRATION_REQUIRED'});
+              try{after.products=input.products.map(p=>{const old=state.products.find(row=>row.id===p.id);if(variantsEnabled()&&!p.variants?.length){if(old?.variants?.length)throw Error('ห้ามนำตัวเลือกสินค้าที่บันทึกแล้วออกจากระบบ');const flags={noCapacity:!p.capacity,noColor:!p.color};p={...p,variant_options:flags,variants:Variants.combinations(p.capacity?[p.capacity]:[],p.color?[p.color]:[],[],flags)};}if(!p.variants?.length)return p;const next=Variants.normalize(p,old),Financial=require('../contract-financial-core.js');next.prices=next.prices.map(price=>({...price,totalCost:Financial.costSnapshot(price).totalCost}));return next;});Variants.validateCatalog(after.products);}catch(error){F.fail(error.message);}
+            }
             if(input.payment_methods){requirePermission(actor,'payments');for(const [key,label] of Object.entries(input.payment_methods))if(!/^[a-zA-Z0-9_-]{1,80}$/.test(key)||typeof label!=='string'||!label.trim()||label.length>100)F.fail('ช่องทางชำระไม่ถูกต้อง');after.payment_methods=input.payment_methods;}
-            if(input.customers){requirePermission(actor,'payments');for(const old of state.customers)if(!input.customers.some(c=>c.id===old.id))F.fail('ไม่รองรับการลบข้อมูลลูกค้าที่อ้างอิง');after.customers=input.customers;}
+            if(input.customers){requirePermission(actor,'payments');for(const old of state.customers)if(!input.customers.some(c=>c.id===old.id))F.fail('ไม่รองรับการลบข้อมูลลูกค้าที่อ้างอิง');CustomerDeletion.guardChanges(state.customers,input.customers);after.customers=input.customers;}
             if(input.contracts){requirePermission(actor,'payments');const history=state.policies;
               for(const old of state.contracts)if(!input.contracts.some(c=>c.id===old.id))F.fail('ห้ามลบสัญญาที่อ้างอิง');
               after.contracts=input.contracts.map(raw=>{
                 const old=state.contracts.find(c=>c.id===raw.id);
-                if(old){for(const key of ['customer_id','product_id','price_id','product_name','details','price_name_snapshot','base_price_snapshot','sale_price','cost_snapshot','cost_breakdown_snapshot'])if((!['cost_snapshot','cost_breakdown_snapshot'].includes(key)||Auth.has(actor,'financials')||Object.hasOwn(raw,key))&&JSON.stringify(raw[key])!==JSON.stringify(old[key]))F.fail('ห้ามเปลี่ยน snapshot สัญญาเดิม');
+                if(old){for(const key of ['customer_id','product_id','price_id','product_name','details','price_name_snapshot','base_price_snapshot','sale_price','cost_snapshot','cost_breakdown_snapshot','variant_id','sku_snapshot','capacity_snapshot','color_snapshot','brand_snapshot','model_snapshot'])if((!['cost_snapshot','cost_breakdown_snapshot'].includes(key)||Auth.has(actor,'financials')||Object.hasOwn(raw,key))&&JSON.stringify(raw[key])!==JSON.stringify(old[key]))F.fail('ห้ามเปลี่ยน snapshot สัญญาเดิม');
                   const allowed=['start_date','installment_type','frequency','due_day','minimum_payment','document_versions'];const next=F.copy(old);for(const key of allowed)if(Object.hasOwn(raw,key))next[key]=raw[key];
                   if(provider&&Object.hasOwn(raw,'document_versions'))for(const [key,value] of Object.entries(old.document_versions||{}))if(!require('node:util').isDeepStrictEqual(value,raw.document_versions?.[key]))F.fail('ห้ามแก้หรือลบ Document Snapshot เดิม');
                   if(['start_date','frequency','due_day'].some(key=>JSON.stringify(next[key])!==JSON.stringify(old[key]))&&old.legal_interest_terms)F.fail('สัญญามีเงื่อนไขดอกเบี้ยที่อนุมัติแล้ว ต้องทบทวนเงื่อนไขก่อนเปลี่ยนรอบ');return next;}
+                if(after.customers.find(c=>c.id===raw.customer_id)?.deletedAt)F.fail('ไม่สามารถเปิดสัญญาให้ลูกค้าที่ถูกลบแล้ว',409);
                 const product=after.products.find(p=>p.id===raw.product_id),price=product?.prices?.find(p=>p.id===raw.price_id&&p.active);if(!product||product.deletedAt||['sold','cancelled'].includes(product.status)||!price)F.fail('สินค้า/รายการราคาไม่พร้อมเปิดสัญญา');
-                if(raw.base_price_snapshot!==price.price||Auth.has(actor,'financials')&&raw.cost_snapshot!==price.totalCost||raw.price_name_snapshot!==price.name)F.fail('snapshot ราคาไม่ตรงกับข้อมูลฝั่ง Server');
-                const next=F.copy(raw);delete next.legal_interest_terms;const cost=require('../contract-financial-core.js').costSnapshot(price);next.cost_snapshot=cost.totalCost;next.cost_breakdown_snapshot=cost.breakdown;next.interest_accounting_mode='recorded';next.interest_policy_history=F.copy(history);return next;
+                if(raw.base_price_snapshot!==price.price||raw.price_name_snapshot!==price.name)F.fail('รายการราคามีการเปลี่ยนแปลง กรุณาตรวจสอบราคาใหม่ก่อนบันทึก',409,{code:'CONTRACT_PRICE_CHANGED'});
+                if(Auth.has(actor,'financials')&&raw.cost_snapshot!==price.totalCost)F.fail('snapshot ต้นทุนไม่ตรงกับข้อมูลฝั่ง Server');
+                const next=F.copy(raw);next.brand_snapshot=product.brand||'';next.model_snapshot=product.model||product.name;if(product.variants?.length){try{Object.assign(next,require('../product-variant-core.js').contractSnapshot(product,price,raw));}catch(error){F.fail(error.message);}}else{next.product_name=product.name;next.details=[product.capacity??product.details,product.color,product.description].filter(Boolean).join(' / ');}
+                delete next.legal_interest_terms;const cost=require('../contract-financial-core.js').costSnapshot(price);next.cost_snapshot=cost.totalCost;next.cost_breakdown_snapshot=cost.breakdown;next.interest_accounting_mode='recorded';next.interest_policy_history=F.copy(history);return next;
               });
             }
+            if(input.contract_product_changes){requirePermission(actor,'payments');ContractProducts.apply(store,after,input.contract_product_changes,actor,clock());}
             for(const discount of input.initial_discounts||[]){
               requirePermission(actor,'discount');if(state.contracts.some(c=>c.id===discount.contract_id))F.fail('ส่วนลดเริ่มต้นใช้ได้เฉพาะสัญญาใหม่');
               const contract=after.contracts.find(c=>c.id===discount.contract_id);if(!contract)F.fail('ไม่พบสัญญาสำหรับส่วนลด');
@@ -363,6 +393,7 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
             if(method!=='POST'&&!original)F.fail('ไม่พบรายการ',404);if(original?.transaction_type==='interest_adjustment')F.fail('รายการปรับดอกเบี้ยแก้หรือลบไม่ได้ ใช้รายการชดเชยที่ตรวจสอบแล้ว');
             if(method==='POST'&&txMatch[1])F.fail('เส้นทางไม่ถูกต้อง',404);
             const contract=state.contracts.find(c=>c.id===(original?.contract_id||input.contract_id));if(!contract)F.fail('ไม่พบสัญญา',404);
+            if(method==='POST'&&state.customers.find(c=>c.id===contract.customer_id)?.deletedAt)F.fail('Customer is deleted',409);
             const preview=method==='DELETE'&&input.delete_flow==='automatic'&&input.preview_only===true;
             if(method==='DELETE'&&input.delete_flow==='automatic'&&!preview&&(typeof input.revision_reason!=='string'||!input.revision_reason.trim()||input.revision_reason.length>1000))F.fail('กรุณาระบุเหตุผลการลบไม่เกิน 1,000 ตัวอักษร');
             if(original&&!preview&&!String(input.revision_reason||input.adjustment_reason||'').trim())F.fail('กรุณาระบุเหตุผลแก้ไขหรือลบ');
@@ -395,7 +426,7 @@ function createApplication({filename,origin='http://127.0.0.1:3000',clock=()=>ne
       if(!publicFiles.has(relative)&&!(relative.startsWith('vendor/')&&!relative.includes('..')&&/\.(js|ttf|txt|md|json)$/.test(relative))&&!/^assets\/brand\/[A-Za-z0-9_.-]+\.(png|svg|webp)$/i.test(relative))F.fail('ไม่พบไฟล์',404);
       const publicFilename=path.resolve(root,relative);if(!publicFilename.startsWith(root+path.sep)||!fs.existsSync(publicFilename)||!fs.statSync(publicFilename).isFile())F.fail('ไม่พบไฟล์',404);
       const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.webp':'image/webp','.ttf':'font/ttf','.txt':'text/plain; charset=utf-8','.md':'text/plain; charset=utf-8','.json':'application/json'};
-      res.writeHead(200,{'Content-Type':types[path.extname(publicFilename).toLowerCase()],'X-Content-Type-Options':'nosniff','Cache-Control':'no-cache','Content-Security-Policy':`default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; connect-src 'self' blob:${supabaseConfig.enabled?' '+supabaseConfig.url:''}; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`,'Referrer-Policy':'same-origin'});if(method==='HEAD')res.end();else fs.createReadStream(publicFilename).on('error',()=>res.destroy()).pipe(res);
+      res.writeHead(200,{'Content-Type':types[path.extname(publicFilename).toLowerCase()],'X-Content-Type-Options':'nosniff','Cache-Control':'no-cache','Content-Security-Policy':`default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; connect-src 'self' blob:${supabaseConfig.enabled?' '+supabaseConfig.url:''}; object-src 'none'; frame-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`,'Referrer-Policy':'same-origin'});if(method==='HEAD')res.end();else fs.createReadStream(publicFilename).on('error',()=>res.destroy()).pipe(res);
     }catch(error){if(!res.headersSent)json(res,error.status||400,{error:error.status||error.message&&!/SQLITE|constraint|UNIQUE|CHECK|FOREIGN KEY/i.test(error.message)?error.message:'ไม่สามารถบันทึกข้อมูลได้ กรุณาตรวจข้อมูลอ้างอิง',...(error.code?{code:error.code}:{}),...(error.adjustment?{adjustment:error.adjustment}:{})});else res.end();}
   }
   async function createAdmin(username,password){
